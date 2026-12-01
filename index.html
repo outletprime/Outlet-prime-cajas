@@ -507,6 +507,7 @@ class LocalStore {
   }
 
   async recogeTienda(ids) { for (const id of ids) await this.guiaCaja(id, 'tienda'); }
+  async juntar() { throw new Error('Juntar envíos solo funciona con la base en línea.'); }
   guiaCaja(id, que, datos = {}) {
     const ahora = new Date().toISOString();
     // Al marcar la salida (guía o recoger en tienda) la caja queda libre: la asignación pasa a 'por_entregar'
@@ -673,6 +674,12 @@ class SupaStore {
   async recogeTienda(ids) {
     const { error } = await this.sb.rpc('caja_recoge_en_tienda', { p_asignaciones: ids, p_usuario: usuario.nombre });
     if (error) throw error;
+  }
+  // Juntar en un solo envío: los pedidos elegidos de otras cajas de la clienta pasan a esta salida
+  async juntar(destino, pedidos) {
+    const { data, error } = await this.sb.rpc('caja_juntar', { p_destino: destino, p_pedidos: pedidos, p_usuario: usuario.nombre });
+    if (error) throw error;
+    return data;
   }
   // Guía de la caja: por funciones de la base, que revisan el nivel y mandan los avisos
   async ventasPrivadas() {
@@ -1485,6 +1492,7 @@ const RUTAS = [
   [/^enviar\/([^/]+)$/, formEnvio, 'cajas', false],
   [/^guia\/([^/]+)$/, vistaGuiaSkydrop, 'cajas', false],
   [/^reasignar\/([^/]+)$/, vistaReasignar, 'cajas', true],
+  [/^juntar\/([^/]+)$/, vistaJuntar, 'cajas', false],
   [/^reportes$/, vistaReportes, 'reportes', true],
   [/^ajustes$/, vistaAjustes, '', true],
   [/^ajustes\/cajas$/, vistaAdminCajas, '', true],
@@ -1627,7 +1635,7 @@ async function vistaCaja(id) {
   const otrasCajas = idx.activasClienta(a.clienta_id).filter(x => x.id !== a.id);
 
   vista().innerHTML = `
-    <div class="banner banner-${st.nivel}">${st.nivel === 'ok' ? IC.cajas : IC.alerta}<span>${estadoTxt}<br><small>Asignada el ${fechaCorta(a.asignada_en)}${(a.movimientos || []).length ? ` · reasignada desde ${esc(a.movimientos.map(m => m.de).join(', '))}` : ''}</small></span></div>
+    <div class="banner banner-${st.nivel}">${st.nivel === 'ok' ? IC.cajas : IC.alerta}<span>${estadoTxt}<br><small>Asignada el ${fechaCorta(a.asignada_en)}${(a.movimientos || []).filter(m => m.tipo !== 'juntar').length ? ` · reasignada desde ${esc(a.movimientos.filter(m => m.tipo !== 'juntar').map(m => m.de).join(', '))}` : ''}</small></span></div>
     ${tarjetaClienta(cl)}
     <div class="totales">
       <div><small>Pedidos</small><b>${pedidos.length}</b></div>
@@ -1636,6 +1644,8 @@ async function vistaCaja(id) {
     </div>
     ${otrasCajas.length ? `<p class="nota">${esc(nombreCompleto(cl))} también tiene ${otrasCajas.length === 1 ? 'la caja' : 'las cajas'} ${otrasCajas.map(x => `<a href="#/caja/${encodeURIComponent(x.caja)}"><b>${esc(x.caja)}</b></a>`).join(', ')}.</p>` : ''}
     ${r.prendas > (caja.capacidad || 30) ? `<div class="banner banner-vencida">${IC.alerta}<span>Esta caja es de ${caja.capacidad || 30} prendas y tiene ${r.prendas}.<br><small>Los pedidos nuevos que ya no quepan se van solos a otra caja.</small></span></div>` : ''}
+    ${juntadoTxt(a)}
+    ${botonJuntar(a)}
     ${htmlGuia(a, pedidos)}
     ${ROL === 'live' ? '' : `<div class="acciones">
       <a class="btn btn-primario" href="#/pedido/${encodeURIComponent(id)}">${IC.mas} Nuevo pedido</a>
@@ -1678,6 +1688,8 @@ async function vistaSalida(asigId) {
       <div><small>Total</small><b>${dinero(r.total)}</b></div>
     </div>
     ${otras.length ? `<p class="nota">También tiene por entregar lo que estaba en ${otras.length === 1 ? 'la caja' : 'las cajas'} ${otras.map(x => `<a href="#/salida/${x.id}"><b>${esc(x.caja)}</b></a>`).join(', ')}.</p>` : ''}
+    ${juntadoTxt(a)}
+    ${pend ? botonJuntar(a) : ''}
     ${pend && !tienda ? htmlGuia(a, pedidos) : ''}
     ${pend && sinVideo ? `<div class="banner banner-aviso">${IC.video}<span>${faltaVideoTxt(pedidos)}<br><small>Sin video no se puede ${tienda ? 'entregar' : 'enviar'}. Toca "Sin video · Agregar" en el pedido.</small></span></div>` : ''}
     ${pend && tienda ? `<div class="acciones">
@@ -1717,6 +1729,12 @@ const PUEDE_GUIA_PEGADA = () => ['duena', 'supervisor'].includes(ROL);          
 const PUEDE_AUTORIZAR_GUIA = () => ROL === 'duena';                             // elegir paquetería y comprar
 const PUEDE_PEGAR_GUIA = () => ['duena', 'supervisor', 'operacion'].includes(ROL);   // marcar la guía pegada
 const PUEDE_ENTREGAR_TIENDA = () => ['duena', 'operacion'].includes(ROL);
+const PUEDE_JUNTAR = () => ['duena', 'live'].includes(ROL);              // juntar pedidos de varias cajas en un solo envío
+const conGuia = a => !!(a.guia_pegada_en || a.guia_impresa_en || (D.envios || []).some(e => e.asignacion_id === a.id && e.estado !== 'cotizada'));
+// Otras cajas o salidas de la misma clienta que todavía se pueden juntar con esta
+const juntables = a => (!a || a.estado === 'enviada' || conGuia(a)) ? [] : D.asignaciones.filter(x => x.id !== a.id && x.clienta_id === a.clienta_id && x.estado !== 'enviada' && !conGuia(x) && idx.pedidosDe(x.id).length);
+const botonJuntar = a => (PUEDE_JUNTAR() && juntables(a).length) ? `<div class="acciones"><a class="btn btn-secundario" href="#/juntar/${a.id}">${IC.mover} Juntar en un solo envío</a></div>` : '';
+const juntadoTxt = a => { const j = (a.movimientos || []).filter(m => m.tipo === 'juntar'); return j.length ? `<p class="nota">Incluye lo que estaba en ${j.map(m => `la caja <b>${esc(m.de)}</b>`).join(', ')} (se juntó en un solo envío).</p>` : ''; };
 const quienCorto = v => esc(String(v || '').split('@')[0]);
 const HORAS_COTIZACION = 23;   // Skydrop respeta el precio 24 horas
 const envioDe = a => (D.envios || []).find(e => e.asignacion_id === a.id && e.estado !== 'cotizada');   // guía comprada o en proceso
@@ -2069,10 +2087,12 @@ function pdfCotizacionEnvio(d, jsPDF, logo) {
   };
   const libre = YB - 22 - (y + 20);
   while (medir() > libre && letra > 5.5) letra -= 0.5;
+  if (d.pedidos.length) {   // sin pedidos (cotización "solo el costo") no se pinta la tabla
   regla(M, W - M, y, 1.2, 20);
   etiqueta('Pedido', XN, y + 13); etiqueta('Fecha', XF + 16, y + 13); etiqueta('Prendas', XP, y + 13); etiqueta('Claves de las prendas', XC, y + 13);
   regla(M, W - M, y + 20, 1.2, 20);
   y += 20;
+  }
   d.pedidos.forEach((p, i) => {
     const lineas = filas[i], alto = lineas.length * (letra + 2.5) + 9;
     if (y + alto > YB - 10) return;                       // ya no cabe (pedidos enormes): se queda en una hoja
@@ -2090,8 +2110,10 @@ function pdfCotizacionEnvio(d, jsPDF, logo) {
   // Importe: un solo renglón por el servicio de paquetería
   const xt = W - M - 220;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(20);
-  doc.text('Pedidos', xt + 6, YB + 10); doc.text(String(d.pedidos.length), W - M - 6, YB + 10, { align: 'right' });
-  doc.text('Prendas', xt + 6, YB + 28); doc.text(String(d.prendas), W - M - 6, YB + 28, { align: 'right' });
+  if (d.pedidos.length) {
+    doc.text('Pedidos', xt + 6, YB + 10); doc.text(String(d.pedidos.length), W - M - 6, YB + 10, { align: 'right' });
+    doc.text('Prendas', xt + 6, YB + 28); doc.text(String(d.prendas), W - M - 6, YB + 28, { align: 'right' });
+  }
   regla(xt, W - M, YB + 37, 1.2, 20);
   etiqueta('Servicio de paquetería', xt + 6, YB + 54);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(20); doc.text('TOTAL A PAGAR', xt + 6, YB + 82);
@@ -2827,6 +2849,41 @@ function vistaReasignar(id) {
   $('#escanear-destino').onclick = async () => { const c = await escanearQR(); if (c) mover(c); };
 }
 
+/* ---------- Pantalla: juntar en un solo envío ---------- */
+function vistaJuntar(asigId) {
+  const a = idx.asig(asigId);
+  const vuelta = a ? (a.estado === 'activa' ? `caja/${encodeURIComponent(a.caja)}` : `salida/${a.id}`) : 'cajas';
+  const otras = a ? juntables(a) : [];
+  if (!a || !PUEDE_JUNTAR() || !otras.length) { ir(vuelta); return; }
+  titulo('Juntar en un solo envío', vuelta);
+  const cl = idx.clienta(a.clienta_id);
+  const propios = resumenPedidos(idx.pedidosDe(a.id));
+  const donde = x => x.estado === 'activa' ? `Caja ${x.caja}` : porRecoger(x) ? `Estaba en la caja ${x.caja} · por recoger en tienda` : `Estaba en la caja ${x.caja} · por enviar`;
+  vista().innerHTML = `
+    <p class="intro">Elige los pedidos de <b>${esc(nombreCompleto(cl))}</b> que van en el <b>mismo paquete</b> que ${a.estado === 'activa' ? `los de la caja <b>${esc(a.caja)}</b>` : `lo que estaba en la caja <b>${esc(a.caja)}</b>`} (${propios.prendas} ${propios.prendas === 1 ? 'prenda' : 'prendas'}). Se hará <b>una sola guía</b> por todo.</p>
+    ${otras.map(x => `<h3 class="seccion">${esc(donde(x))}</h3>
+      ${idx.pedidosDe(x.id).map(p => `<label class="fila"><span><b>${p.prendas} ${p.prendas === 1 ? 'prenda' : 'prendas'} · ${dinero(p.total)}</b><small>${fechaCorta(p.fecha)}${p.notas ? ` · ${esc(String(p.notas).split(' · piezas')[0])}` : ''}${p.video ? '' : ' · <b>sin video</b>'}</small></span><input type="checkbox" class="sel-juntar" value="${p.id}" data-prendas="${p.prendas}" checked></label>`).join('')}`).join('')}
+    <p class="nota" id="juntar-resumen"></p>
+    <div class="acciones"><button class="btn btn-primario" id="juntar-ok">${IC.mover} Juntar en un solo envío</button></div>
+    <p class="nota">La caja que se quede sin pedidos queda libre. Si ya había una cotización de guía, se borra: hay que volver a cotizar con el paquete completo.</p>`;
+  const elegidos = () => $$('.sel-juntar').filter(c => c.checked);
+  const pinta = () => {
+    const n = elegidos().reduce((s, c) => s + Number(c.dataset.prendas || 0), 0);
+    $('#juntar-resumen').innerHTML = elegidos().length ? `El envío quedará con <b>${propios.prendas + n} prendas</b> en ${idx.pedidosDe(a.id).length + elegidos().length} pedidos.` : 'No has elegido ningún pedido.';
+    $('#juntar-ok').disabled = !elegidos().length;
+  };
+  $$('.sel-juntar').forEach(c => { c.onchange = pinta; });
+  pinta();
+  $('#juntar-ok').onclick = async () => {
+    const ids = elegidos().map(c => c.value);
+    if (!ids.length) return;
+    const libres = otras.filter(x => x.estado === 'activa' && idx.pedidosDe(x.id).every(p => ids.includes(p.id))).map(x => x.caja);
+    if (!(await confirmar(`¿Juntar <b>${ids.length} ${ids.length === 1 ? 'pedido' : 'pedidos'}</b> de ${esc(nombreCompleto(cl))} con lo de la caja <b>${esc(a.caja)}</b>?<br><br>Empaca todo junto con su nombre: sale con <b>una sola guía</b>.${libres.length ? `<br><br>${libres.length === 1 ? 'La caja' : 'Las cajas'} <b>${esc(libres.join(', '))}</b> ${libres.length === 1 ? 'queda libre' : 'quedan libres'}.` : ''}`, { titulo: 'Juntar en un solo envío', si: 'Sí, juntar' }))) return;
+    const ok = await accion(async () => { await store.juntar(a.id, ids); D.cargado = 0; await refrescar(true); return true; }, 'Juntando…');
+    if (ok) { toast('Listo: quedó en un solo envío.'); ir(vuelta); }
+  };
+}
+
 /* ---------- Pantalla: marcar como enviado ---------- */
 function formEnvio(id) {
   // Llega por caja (caja todavía ocupada) o por asignación (pedido que ya salió de su caja y falta enviar)
@@ -3449,6 +3506,31 @@ function calcularReporte(rango) {
   };
 }
 
+/* Ventas privadas del periodo por origen de la prenda: a $99 son de Target, a $139 son de QVC */
+const ORIGEN_VENTA_PRIVADA = { 99: 'Target', 139: 'QVC' };
+function reporteVentasPrivadas(rango) {
+  const nuevo = precio => ({ precio, origen: ORIGEN_VENTA_PRIVADA[precio] || 'Otro precio', ventas: 0, prendas: 0, pagado: 0, porCobrar: 0 });
+  const grupos = {};
+  // Target y QVC salen siempre, aunque estén en cero
+  for (const precio of Object.keys(ORIGEN_VENTA_PRIVADA)) grupos[precio] = nuevo(Number(precio));
+  for (const v of (D.ventas || []).filter(x => enRango(x.creada_en, rango))) {
+    const precio = Number(v.precio);
+    const g = grupos[precio] = grupos[precio] || nuevo(precio);
+    g.ventas++; g.prendas += (v.piezas || []).length;
+    if (v.estado === 'pagada') g.pagado += Number(v.total); else g.porCobrar += Number(v.total);
+  }
+  const filas = Object.values(grupos).sort((x, y) => x.precio - y.precio);
+  const suma = k => filas.reduce((t, g) => t + g[k], 0);
+  return { filas, total: { ventas: suma('ventas'), prendas: suma('prendas'), pagado: suma('pagado'), porCobrar: suma('porCobrar') } };
+}
+function htmlVentasPrivadas(vp) {
+  return `<table class="tabla">
+      <thead><tr><th>Origen</th><th>Ventas</th><th>Prendas</th><th>Pagado</th><th>Por cobrar</th></tr></thead>
+      <tbody>${vp.filas.map(g => `<tr><td>${esc(g.origen)} · ${dinero(g.precio)}</td><td>${g.ventas}</td><td>${g.prendas}</td><td>${dinero(g.pagado)}</td><td>${g.porCobrar ? dinero(g.porCobrar) : '—'}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td>${vp.total.ventas}</td><td>${vp.total.prendas}</td><td>${dinero(vp.total.pagado)}</td><td>${vp.total.porCobrar ? dinero(vp.total.porCobrar) : '—'}</td></tr></tfoot>
+    </table>`;
+}
+
 /* Reporte por live: prendas y clientas que pidieron y que pagaron, venta y cheque promedio */
 async function reporteLives(rango) {
   const { data, error } = await store.sb.rpc('reporte_lives', { p_desde: fechaISO(rango[0]), p_hasta: fechaISO(rango[1]) });
@@ -3488,6 +3570,7 @@ function vistaReportes(query) {
   const p = query.get('p') || 'mes';
   const rango = rangoPeriodo(p, query.get('desde'), query.get('hasta'));
   const rep = calcularReporte(rango);
+  const vp = reporteVentasPrivadas(rango);
   const activas = D.asignaciones.filter(a => a.estado === 'activa');
   const pendiente = activas.reduce((s, a) => s + resumenPedidos(idx.pedidosDe(a.id)).total, 0);
   vista().innerHTML = `
@@ -3511,6 +3594,9 @@ function vistaReportes(query) {
       <tbody>${Object.values(rep.porCat).map(c => `<tr><td>${esc(c.nombre)}</td><td>${c.cantidad}</td><td>${dinero(c.importe)}</td></tr>`).join('')}</tbody>
       <tfoot><tr><td>Total</td><td>${rep.prendas}</td><td>${dinero(rep.total)}</td></tr></tfoot>
     </table>
+    <h3 class="seccion">Ventas privadas</h3>
+    ${htmlVentasPrivadas(vp)}
+    <p class="nota">A $99 son prendas de Target y a $139 son de QVC. Se cuentan por el día en que se registró la venta.</p>
     ${store.modo === 'nube' ? `<h3 class="seccion">Ventas por live</h3><div id="rep-lives"><p class="nota">Cargando los lives…</p></div>` : ''}
     <div class="tarjeta"><b>Hoy en cajas (sin enviar)</b><p>${activas.length} cajas ocupadas · ${dinero(pendiente)} en mercancía · <span class="${vencidas().length ? 'texto-vencida' : ''}">${vencidas().length} vencidas</span></p></div>
     <div class="acciones">
@@ -3564,6 +3650,11 @@ function exportarCorte(rango, rep, lives) {
     { Concepto: 'Costo de envíos', Valor: rep.costoEnvios },
     { Concepto: '', Valor: '' },
     ...Object.values(rep.porCat).flatMap(c => [{ Concepto: `${c.nombre} (prendas)`, Valor: c.cantidad }, { Concepto: `${c.nombre} (importe)`, Valor: c.importe }]),
+    { Concepto: '', Valor: '' },
+    ...reporteVentasPrivadas(rango).filas.flatMap(g => [
+      { Concepto: `Venta privada ${g.origen} $${g.precio} (prendas)`, Valor: g.prendas },
+      { Concepto: `Venta privada ${g.origen} $${g.precio} (pagado)`, Valor: g.pagado },
+      { Concepto: `Venta privada ${g.origen} $${g.precio} (por cobrar)`, Valor: g.porCobrar }]),
   ];
   XLSX.utils.book_append_sheet(wb, hoja(resumen, [28, 34]), 'Resumen');
 
