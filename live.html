@@ -1515,6 +1515,7 @@ function vistaRedes() {
         · Precio: <b>${dinero(D.live.precio || (D.cfg && D.cfg.precio) || 89)}</b>${puede.operar() ? ' <button type="button" class="btn-arrep" id="cambiar-precio-live" style="margin:0">Corregir</button>' : ''}</small>
       ${TIENE_COMENTARIOS ? '<button type="button" class="btn btn-mini btn-secundario" data-ir="host">Pantalla host</button>' : ''}
     </div>
+    ${htmlVolumen(apartadas)}
     ${htmlAgente()}
     ${htmlSinNombre()}
     ${htmlDMs()}
@@ -1532,6 +1533,33 @@ function vistaRedes() {
     ${D.feed.length ? `<div class="feed">${D.feed.map(a => filaFeed(a, pos, nuevos.has(a.id))).join('')}</div>`
       : `<div class="vacio"><p>Aún no hay apartados. Cuando una clienta ${TIENE_COMENTARIOS ? 'comente una clave en el live o la mande' : 'mande una clave'} por WhatsApp aparece aquí con su casillero.</p></div>`}
     ${htmlCaptura()}`;
+}
+/* Precio por volumen: solo en el live en que la host lo pide y una Dueña lo autoriza.
+ * En ese live, la clienta que junta 20 prendas o más las paga todas a $79, y con 30 o más a $69. */
+const VOLUMEN = [{ desde: 30, precio: 69 }, { desde: 20, precio: 79 }];
+function htmlVolumen(apartadas) {
+  const l = D.live;
+  if (!l || !('volumen_autorizado_en' in l)) return '';
+  const regla = 'con 20 prendas o más, todas a <b>$79</b>; con 30 o más, todas a <b>$69</b>';
+  if (!l.volumen_autorizado_en) {
+    if (l.volumen_pedido_en) {
+      return `<div class="banner banner-aviso">${IC.alerta}<span><b>${esc(l.volumen_pedido_por || 'La host')}</b> pide precio por volumen para este live (${regla}).
+        ${puede.duena() ? `<span class="fila-botones" style="margin-top:8px"><button type="button" class="btn btn-mini btn-marca" data-volumen="si">Autorizar</button><button type="button" class="btn btn-mini btn-secundario" data-volumen="no">Rechazar</button></span>` : ' Falta que una Dueña lo autorice; mientras, todo sigue a precio normal.'}</span></div>`;
+    }
+    if (!puede.operar()) return '';
+    return `<p class="nota" style="margin:0">Precio por volumen: apagado en este live. <button type="button" class="btn-arrep" style="margin:0" data-volumen="${puede.duena() ? 'si' : 'pedir'}">${puede.duena() ? 'Activarlo' : 'Pedirlo a una Dueña'}</button></p>`;
+  }
+  const por = {};
+  apartadas.forEach(a => { (por[a.clienta_id] = por[a.clienta_id] || { nombre: a.clienta, n: 0 }).n++; });
+  const cerca = Object.values(por).filter(c => c.n >= 15).sort((x, y) => y.n - x.n);
+  const linea = c => {
+    const va = VOLUMEN.find(v => c.n >= v.desde);
+    const sig = [...VOLUMEN].reverse().find(v => c.n < v.desde);
+    return `<li><b>${esc(c.nombre)}</b>: ${c.n} prendas${va ? ` · ya va a <b>${dinero(va.precio)}</b>` : ''}${sig ? ` · le ${sig.desde - c.n === 1 ? 'falta 1' : `faltan ${sig.desde - c.n}`} para ${dinero(sig.precio)}` : ''}</li>`;
+  };
+  return `<div class="banner banner-ok" style="align-items:flex-start">${IC.ok}<span><b>Precio por volumen activo en este live:</b> ${regla}. Autorizó ${esc(l.volumen_autorizado_por || 'una Dueña')}.
+    ${puede.duena() ? ' <button type="button" class="btn-arrep" style="margin:0" data-volumen="quitar">Quitarlo</button>' : ''}
+    ${cerca.length ? `<ul style="margin:8px 0 0;padding-left:18px">${cerca.map(linea).join('')}</ul>` : '<br><small>Todavía ninguna clienta llega a 15 prendas.</small>'}</span></div>`;
 }
 const origenTxt = a => !a.origen ? '' : ` · <span class="origen">${esc(RED[a.origen] || a.origen)}${a.origen_usuario ? ' @' + esc(a.origen_usuario) : ''}</span>`;
 function horas(h) { const n = Number(h); return n === 1 ? '1 hora' : `${n} horas`; }
@@ -1577,6 +1605,30 @@ conectar.vivo = raiz => {
     });
     if (nuevo && await accion(() => rpc('live_precio', { p_live: D.live.id, p_precio: nuevo }), `Listo: todo el live quedó a ${dinero(nuevo)} por prenda`)) pintar();
   };
+  $$('[data-volumen]', raiz).forEach(b => b.onclick = async () => {
+    const que = b.dataset.volumen, quien = usuario.nombre || usuario.email;
+    if (que === 'pedir') {
+      if (await accion(() => rpc('live_volumen_pedir', { p_live: D.live.id, p_usuario: quien }), 'Listo: se pidió. Falta que una Dueña lo autorice.')) pintar();
+      return;
+    }
+    if (que === 'si') {
+      const ok = await modal({
+        titulo: 'Precio por volumen en este live',
+        html: `<p>Solo en este live, cada clienta que junte <b>20 prendas o más</b> las paga todas a <b>$79</b>, y con <b>30 o más</b> todas a <b>$69</b>. Con menos de 20 paga el precio normal.</p>
+          <p class="nota">Se ajusta solo mientras la clienta aparta o suelta prendas y queda fijo cuando se le manda su nota de cobro. Las prendas con precio especial conservan el suyo. En el siguiente live ya no aplica.</p>`,
+        botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Autorizar', valor: true }],
+      });
+      if (ok && await accion(() => rpc('live_volumen_autorizar', { p_live: D.live.id, p_autorizar: true, p_usuario: quien }), 'Listo: precio por volumen activo en este live')) pintar();
+      return;
+    }
+    const quitar = que === 'quitar';
+    const ok = !quitar || await modal({
+      titulo: 'Quitar el precio por volumen',
+      html: '<p>Las clientas a las que todavía no se les manda su nota de cobro regresan al precio normal del live.</p>',
+      botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Quitarlo', valor: true }],
+    });
+    if (ok && await accion(() => rpc('live_volumen_autorizar', { p_live: D.live.id, p_autorizar: false, p_usuario: quien }), quitar ? 'Listo: este live regresó a precio normal' : 'Listo: se rechazó, el live sigue a precio normal')) pintar();
+  });
   conectarSinNombre(raiz);
   const f = $('#f-iniciar', raiz);
   if (f) f.onsubmit = async e => {
