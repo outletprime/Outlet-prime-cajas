@@ -316,6 +316,8 @@ input[type="checkbox"] { width: 22px; min-height: 22px; height: 22px; accent-col
 .subir-archivo > span { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .subir-archivo svg { width: 34px; height: 34px; color: var(--marca); }
 .subir-archivo img, .subir-archivo video { width: 100%; max-height: 300px; object-fit: contain; border-radius: 10px; background: #000; }
+.guia-adjunta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.guia-adjunta > .btn-secundario { flex: 1 1 100%; }
 .subir-archivo.invalido { border-color: var(--vencida); background: var(--vencida-suave); }
 
 /* Pedido */
@@ -508,6 +510,7 @@ class LocalStore {
 
   async recogeTienda(ids) { for (const id of ids) await this.guiaCaja(id, 'tienda'); }
   async juntar() { throw new Error('Juntar envíos solo funciona con la base en línea.'); }
+  adjuntarGuia(id, ruta) { return this.update('asignaciones', id, { foto_guia: ruta }); }
   guiaCaja(id, que, datos = {}) {
     const ahora = new Date().toISOString();
     // Al marcar la salida (guía o recoger en tienda) la caja queda libre: la asignación pasa a 'por_entregar'
@@ -745,6 +748,10 @@ class SupaStore {
       : que === 'impresa' || que === 'quitar-impresa'
       ? await this.sb.rpc('caja_guia_impresa', { p_asignacion: id, p_impresa: que === 'impresa', p_paqueteria: datos.paqueteria || null, p_guia: datos.guia || null, p_usuario: usuario.nombre })
       : await this.sb.rpc('caja_guia_pegada', { p_asignacion: id, p_entrega: que === 'quitar-pegada' ? null : que, p_paqueteria: datos.paqueteria || null, p_guia: datos.guia || null, p_usuario: usuario.nombre });
+    if (error) throw error;
+  }
+  async adjuntarGuia(id, ruta) {
+    const { error } = await this.sb.rpc('caja_guia_adjuntar', { p_asignacion: id, p_ruta: ruta });
     if (error) throw error;
   }
   // Nivel de acceso: duena, supervisor, operacion, live (solo ver y agregar videos) o null (sin acceso)
@@ -1730,6 +1737,36 @@ const PUEDE_AUTORIZAR_GUIA = () => ROL === 'duena';                             
 const PUEDE_PEGAR_GUIA = () => ['duena', 'supervisor', 'operacion'].includes(ROL);   // marcar la guía pegada
 const PUEDE_ENTREGAR_TIENDA = () => ['duena', 'operacion'].includes(ROL);
 const PUEDE_JUNTAR = () => ['duena', 'live'].includes(ROL);              // juntar pedidos de varias cajas en un solo envío
+/* Archivo de la guía (imagen o PDF): lo adjunta el Supervisor o una Dueña antes del envío.
+ * Si ya está adjunto, quien marca como enviado no necesita tomarle foto. */
+const PUEDE_ADJUNTAR_GUIA = () => ['duena', 'supervisor'].includes(ROL);
+const LIMITE_GUIA = 10 * 1024 * 1024;
+const TIPOS_GUIA = 'image/*,application/pdf';
+const esPdf = x => (typeof x === 'string' ? /\.pdf$/i.test(x) : !!x && (x.type === 'application/pdf' || /\.pdf$/i.test(x.name || '')));
+async function prepararGuia(archivo, asigId) {
+  if (esPdf(archivo)) {
+    if (archivo.size > LIMITE_GUIA) throw new Error('El PDF de la guía pesa más de 10 MB.');
+    return { ruta: `guias/${asigId}.pdf`, blob: archivo.type === 'application/pdf' ? archivo : new Blob([archivo], { type: 'application/pdf' }) };
+  }
+  if (!/^image\//.test(archivo.type || '') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(archivo.name || '')) throw new Error('Solo se aceptan imágenes o PDF.');
+  return { ruta: `guias/${asigId}.jpg`, blob: await reducirFoto(archivo) };
+}
+async function verGuia(a) {
+  const url = await accion(() => store.fileUrl(a.foto_guia), 'Abriendo guía…');
+  if (!url) return;
+  modal({ titulo: `Guía ${a.guia || ''}`, html: esPdf(a.foto_guia)
+    ? `<p>La guía está guardada como documento PDF.</p><div class="acciones"><a class="btn btn-primario" href="${esc(url)}" target="_blank" rel="noopener">${IC.qr} Abrir la guía (PDF)</a></div>`
+    : `<img class="foto-modal" src="${esc(url)}" alt="Foto de la guía">` });
+}
+function htmlAdjuntarGuia(a) {
+  if (a.estado === 'enviada') return '';
+  const puede = PUEDE_ADJUNTAR_GUIA();
+  if (a.foto_guia) return `<div class="guia-adjunta"><small>✅ Archivo de la guía adjunto${esPdf(a.foto_guia) ? ' (PDF)' : ''}</small>
+      <button class="btn btn-mini" type="button" data-adj-ver>${IC.foto} Ver</button>
+      ${puede ? `<label class="btn btn-mini">Cambiar<input type="file" accept="${TIPOS_GUIA}" hidden data-adj-archivo></label>` : ''}</div>`;
+  return puede ? `<div class="guia-adjunta"><label class="btn btn-secundario">${IC.foto} Adjuntar guía (archivo o imagen)<input type="file" accept="${TIPOS_GUIA}" hidden data-adj-archivo></label>
+      <small class="nota">Imagen o PDF. Así ya no hace falta tomarle foto al marcar como enviado.</small></div>` : '';
+}
 const conGuia = a => !!(a.guia_pegada_en || a.guia_impresa_en || (D.envios || []).some(e => e.asignacion_id === a.id && e.estado !== 'cotizada'));
 // Otras cajas o salidas de la misma clienta que todavía se pueden juntar con esta
 const juntables = a => (!a || a.estado === 'enviada' || conGuia(a)) ? [] : D.asignaciones.filter(x => x.id !== a.id && x.clienta_id === a.clienta_id && x.estado !== 'enviada' && !conGuia(x) && idx.pedidosDe(x.id).length);
@@ -1833,6 +1870,7 @@ function htmlGuia(a, pedidos) {
       <p>${[a.paqueteria, a.guia].filter(Boolean).map(esc).join(' · ') || 'Sin número de guía anotado'}</p>
       <small>La marcó ${quienCorto(a.guia_pegada_por)} · ${fechaHora(a.guia_pegada_en)}</small>
       ${PUEDE_PEGAR_GUIA() ? '<button class="btn btn-mini" data-guia="quitar-pegada">Deshacer</button>' : ''}
+      ${htmlAdjuntarGuia(a)}
     </div>${PUEDE_GUIA_PEGADA() ? htmlSkydrop(a) : ''}`;
   }
   if (a.lista_guia_en && a.lista_para === 'tienda') {
@@ -1877,6 +1915,7 @@ function htmlGuia(a, pedidos) {
       <small>Lista desde ${fechaHora(a.lista_guia_en)} · la marcó ${quienCorto(a.lista_guia_por)}</small>
       ${genera ? htmlSkydrop(a) : ''}
       ${cuerpo}
+      ${htmlAdjuntarGuia(a)}
       ${PUEDE_LISTA_GUIA() && !viva && paso !== 'impresa' ? `<p class="nota">¿No se va a enviar? Si la clienta pasa por su pedido:</p>
         <button class="btn btn-secundario" type="button" data-guia="tienda">${IC.cajas} La clienta la recoge en tienda</button>
         <button class="btn btn-mini" data-guia="quitar-lista">${yaSalio(a) ? `Deshacer: regresar sus prendas a la caja ${esc(a.caja)}` : 'Todavía no está lista (deshacer)'}</button>` : ''}
@@ -2193,6 +2232,24 @@ async function abrirCotizacionEnvio(a) {
 }
 function conectarGuia(a, id) {
   conectarAutorizar(a);
+  $$('[data-adj-ver]').forEach(b => { b.onclick = () => verGuia(a); });
+  $$('[data-adj-archivo]').forEach(inp => {
+    inp.onchange = async () => {
+      const archivo = inp.files[0];
+      inp.value = '';
+      if (!archivo) return;
+      const ok = await accion(async () => {
+        const g = await prepararGuia(archivo, a.id);
+        espera.mostrar('Subiendo guía…', 0);
+        await store.upload(g.ruta, g.blob, p => espera.mostrar('Subiendo guía…', p));
+        espera.mostrar('Guardando…');
+        await store.adjuntarGuia(a.id, g.ruta);
+        D.cargado = 0; await refrescar(true);
+        return true;
+      }, 'Preparando guía…');
+      if (ok) { toast('Guía adjunta. Ya no hace falta tomarle foto al enviar.'); navegar(); }
+    };
+  });
   const hacer = async (texto, fn, ok) => {
     const r = await accion(async () => { await fn(); D.cargado = 0; await refrescar(true); return true; }, texto);
     if (r) { toast(ok); navegar(); }
@@ -2912,8 +2969,14 @@ function formEnvio(id) {
     <form id="f-envio" class="formulario" novalidate>
       <label class="subir-archivo" id="zona-foto">
         <input type="file" accept="image/*" capture="environment" id="foto" hidden>
-        <span id="foto-vista">${IC.foto}<b>Tomar foto de la guía de paquetería</b><small>Obligatoria. Queda guardada en el historial.</small></span>
+        <span id="foto-vista">${a.foto_guia
+          ? `${IC.foto}<b>✅ La guía ya está adjunta${esPdf(a.foto_guia) ? ' (PDF)' : ''}</b><small>No hace falta tomarle foto. Toca aquí solo si quieres cambiarla por una foto nueva.</small>`
+          : `${IC.foto}<b>Tomar foto de la guía de paquetería</b><small>Obligatoria. Queda guardada en el historial.</small>`}</span>
       </label>
+      ${a.foto_guia || PUEDE_ADJUNTAR_GUIA() ? `<div class="guia-adjunta">
+        ${PUEDE_ADJUNTAR_GUIA() ? `<label class="btn btn-secundario">${IC.mas} Cargar archivo o imagen<input type="file" accept="${TIPOS_GUIA}" hidden id="foto-archivo"></label>` : ''}
+        ${a.foto_guia ? `<button class="btn btn-mini" type="button" id="ver-adjunta">${IC.foto} Ver la guía adjunta</button>` : ''}
+      </div>` : ''}
       <label>Paquetería<select name="paqueteria" required><option value="">Selecciona…</option>${opcionesPaqueteria(a.paqueteria)}</select></label>
       <label>Número de guía<input name="guia" autocomplete="off" inputmode="text" value="${esc(a.guia || '')}"></label>
       <div class="dos">
@@ -2925,14 +2988,23 @@ function formEnvio(id) {
       <button class="btn btn-primario btn-grande" type="submit">${IC.camion} ${suelto ? 'Confirmar envío' : 'Confirmar envío y liberar caja'}</button>
       <p class="nota centro">La clienta y sus pedidos quedan en su historial.${suelto ? '' : ` La caja ${esc(id)} quedará libre para usarse de nuevo.`}</p>
     </form>`;
-  $('#foto').onchange = e => {
-    foto = e.target.files[0] || null;
-    if (foto) $('#foto-vista').innerHTML = `<img src="${URL.createObjectURL(foto)}" alt="Foto de la guía"><small>Toca para cambiar la foto</small>`;
+  const elegirGuia = e => {
+    const archivo = e.target.files[0] || null;
+    if (!archivo) return;
+    if (esPdf(archivo) && archivo.size > LIMITE_GUIA) { toast('El PDF de la guía pesa más de 10 MB.', 'error'); e.target.value = ''; return; }
+    foto = archivo;
+    $('#zona-foto').classList.remove('invalido');
+    $('#foto-vista').innerHTML = esPdf(foto)
+      ? `${IC.foto}<b>${esc(foto.name || 'Guía en PDF')}</b><small>Documento PDF listo. Toca aquí si prefieres tomar una foto.</small>`
+      : `<img src="${URL.createObjectURL(foto)}" alt="Foto de la guía"><small>Toca para cambiar la foto</small>`;
   };
+  $('#foto').onchange = elegirGuia;
+  if ($('#foto-archivo')) $('#foto-archivo').onchange = elegirGuia;
+  if ($('#ver-adjunta')) $('#ver-adjunta').onclick = () => verGuia(a);
   $('#f-envio').onsubmit = async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    if (!foto) { toast('Toma la foto de la guía de paquetería.', 'error'); $('#zona-foto').classList.add('invalido'); return; }
+    if (!foto && !a.foto_guia) { toast('Toma la foto de la guía de paquetería.', 'error'); $('#zona-foto').classList.add('invalido'); return; }
     if (!f.paqueteria) { toast('Selecciona la paquetería.', 'error'); return; }
     if (!(await confirmar(`Se marcará como <b>enviada</b> la mercancía de ${esc(nombreCompleto(cl))}${suelto ? '' : ` y la caja <b>${esc(id)}</b> quedará libre`}.`, { titulo: '¿Confirmar envío?', si: 'Confirmar envío' }))) return;
     const ok = await accion(async () => {
@@ -2940,10 +3012,14 @@ function formEnvio(id) {
       const actual = idx.asig(a.id);
       if (!actual || actual.estado !== a.estado) throw new Error('Esta caja ya fue enviada o cambió. Revisa de nuevo.');
       if (idx.pedidosDe(a.id).some(x => !x.video)) throw new Error('FALTA_VIDEO');
-      espera.mostrar('Subiendo foto…', 0);
-      const reducida = await reducirFoto(foto);
-      const ruta = `guias/${a.id}.jpg`;
-      await store.upload(ruta, reducida, p => espera.mostrar('Subiendo foto…', p));
+      let ruta = actual.foto_guia;          // la que adjuntó el Supervisor, si no se eligió otra aquí
+      if (foto) {
+        const g = await prepararGuia(foto, a.id);
+        espera.mostrar('Subiendo guía…', 0);
+        await store.upload(g.ruta, g.blob, p => espera.mostrar('Subiendo guía…', p));
+        ruta = g.ruta;
+      }
+      if (!ruta) throw new Error('Falta la foto o el archivo de la guía.');
       espera.mostrar('Guardando…');
       await store.update('asignaciones', a.id, {
         estado: 'enviada', enviada_en: new Date().toISOString(), enviada_por: usuario.nombre, foto_guia: ruta,
@@ -3181,8 +3257,7 @@ function vistaClienta(id) {
   $$('[data-ver-guia]').forEach(b => {
     b.onclick = async () => {
       const a = idx.asig(b.dataset.verGuia);
-      const url = await accion(() => store.fileUrl(a.foto_guia), 'Abriendo foto…');
-      if (url) modal({ titulo: `Guía ${a.guia || ''}`, html: `<img class="foto-modal" src="${esc(url)}" alt="Foto de la guía">` });
+      if (a) await verGuia(a);
     };
   });
 }
