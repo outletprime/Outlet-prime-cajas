@@ -3,7 +3,7 @@
 //
 // - POST {"accion":"preparar","token","archivos":[{"clave","tipo"}]} → permisos de un solo uso para subir
 //   cada documento al almacén privado "expedientes" (solo si la invitación pide documentos y sigue vigente).
-// - POST {"token","email","password","acuerdo":{nombre_legal,firma,acepta,mayor_edad},"redes":{tiktok,…}} → valida el enlace
+// - POST {"token","email","password","acuerdo":{nombre_legal,firma,acepta,mayor_edad},"redes":{tiktok,…},"disponibilidad":{lun:[11,17],…}} → valida el enlace
 //   (un solo uso, 48 horas), revisa que estén los documentos y la firma, crea la cuenta y la deja
 //   "por autorizar". No le da ningún nivel: eso lo hace la titular al autorizar desde el panel.
 //   Si el enlace es para alguien que ya tiene cuenta, no pide correo ni contraseña.
@@ -105,6 +105,12 @@ Deno.serve(async req => {
     }
     if (!Object.keys(redes).length) return falla('Escribe por lo menos una de tus redes sociales.');
   }
+  // Días y horarios en que la host puede transmitir: { lun: [11, 17], ... } (la base valida los bloques)
+  const disponibilidad = info.pide_redes && cuerpo.disponibilidad && typeof cuerpo.disponibilidad === 'object'
+    ? cuerpo.disponibilidad as Record<string, unknown> : null;
+  if (disponibilidad && !Object.values(disponibilidad).some(v => Array.isArray(v) && v.length)) {
+    return falla('Marca por lo menos un horario en el que puedas transmitir.');
+  }
   let archivos: Record<string, string> = {};
   if (info.pide_documentos) {
     try { archivos = await documentos(info.id); } catch (e) { console.error('invitacion: listar', String(e)); return falla('No se pudieron revisar tus documentos. Intenta de nuevo.'); }
@@ -138,12 +144,12 @@ Deno.serve(async req => {
   };
 
   // 3. Se guarda lo que entregó (firma del acuerdo vigente y dónde quedaron sus documentos)
-  if (info.pide_acuerdo || info.pide_documentos || redes) {
+  if (info.pide_acuerdo || info.pide_documentos || redes || disponibilidad) {
     const { error: e3 } = await sb.rpc('equipo_expediente_guardar', {
       p_solicitud: id, p_usuario: usuario, p_nombre_legal: info.pide_acuerdo ? String(ac.nombre_legal ?? '') : null,
       p_firma: info.pide_acuerdo ? String(ac.firma ?? '') : null,
       p_ip: (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || null,
-      p_agente: req.headers.get('user-agent'), p_archivos: archivos, p_redes: redes,
+      p_agente: req.headers.get('user-agent'), p_archivos: archivos, p_redes: redes, p_disponibilidad: disponibilidad,
     });
     if (e3) { console.error('invitacion: expediente', e3.message); await deshacer(); return falla(limpio(e3) || 'No se pudo guardar tu expediente. Intenta de nuevo.'); }
   }

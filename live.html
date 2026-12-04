@@ -2912,7 +2912,7 @@ async function htmlEquipo() {
     [gente, historial, datosHost, inv, acuerdoTxt] = await Promise.all([
       rpc('equipo_listar'),
       q(sb.from('bitacora').select('*').order('id', { ascending: false }).limit(30)),
-      q(sb.from('equipo').select('usuario_id, nombre_host, comision, redes').eq('rol', 'presentadora')).catch(() => []),
+      q(sb.from('equipo').select('usuario_id, nombre_host, comision, redes, disponibilidad').eq('rol', 'presentadora')).catch(() => []),
       rpc('equipo_invitaciones_ver').catch(() => null),
       rpc('equipo_acuerdo_ver').catch(() => null),
     ]);
@@ -2922,6 +2922,15 @@ async function htmlEquipo() {
   const htmlDocs = a => DOCS.filter(([k]) => a && a[k]).map(([k, t]) => `<button type="button" class="btn-arrep" data-doc="${esc(a[k])}">${t}</button>`).join('');
   const NOMBRE_RED = { tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', otra: 'Otra' };
   const htmlRedes = r => Object.keys(NOMBRE_RED).filter(k => r && r[k]).map(k => `<span><b>${NOMBRE_RED[k]}:</b> ${esc(r[k])}</span>`).join('');
+  // Días y horas en que la host dijo que puede transmitir (ella elige la hora de inicio; cada una dura 2 horas): { lun: [11, 17], ... }
+  const DIAS_CORTOS = [['lun', 'Lun'], ['mar', 'Mar'], ['mie', 'Mié'], ['jue', 'Jue'], ['vie', 'Vie'], ['sab', 'Sáb'], ['dom', 'Dom']];
+  const h12 = h => ((h + 11) % 12) + 1;
+  const ap = h => (h % 24) < 12 ? 'a.m.' : 'p.m.';
+  const bloqueTxt = h => ap(h) === ap(h + 2) ? `${h12(h)}–${h12(h + 2)} ${ap(h)}` : `${h12(h)} ${ap(h)}–${h12(h + 2)} ${ap(h + 2)}`;
+  const htmlDisp = d => {
+    const dias = DIAS_CORTOS.filter(([k]) => d && Array.isArray(d[k]) && d[k].length).map(([k, n]) => `<span><b>${n}:</b> ${d[k].map(bloqueTxt).join(', ')}</span>`).join('');
+    return dias ? `<span>🗓️ Puede transmitir:</span>${dias}` : '';
+  };
   const filaExpediente = g => {
     if (!inv || !inv.titular || !g.rol || g.rol === 'duena') return '';
     const x = (inv.expedientes || {})[g.usuario_id] || {};
@@ -2930,6 +2939,7 @@ async function htmlEquipo() {
     else partes.push('<span>⚠️ Sin acuerdo firmado.</span>');
     if (x.acuerdo && g.rol === 'presentadora' && !x.acuerdo.con_imagen) partes.push('<span>⚠️ Falta la parte de uso de imagen.</span>');
     if (g.rol === 'presentadora') partes.push(htmlRedes((hostDe[g.usuario_id] || {}).redes) || '<span>⚠️ Sin redes sociales registradas.</span>');
+    if (g.rol === 'presentadora') partes.push(htmlDisp((hostDe[g.usuario_id] || {}).disponibilidad) || '<span>⚠️ Sin horarios registrados.</span>');
     if (x.documentos) partes.push(htmlDocs(x.documentos.archivos));
     else partes.push('<span>Sin documentos.</span>');
     partes.push(`<button type="button" class="btn-arrep" data-pedir-exp="${g.usuario_id}" data-rol="${g.rol}" data-nombre="${esc((hostDe[g.usuario_id] || {}).nombre_host || '')}">${x.acuerdo || x.documentos ? 'Pedir de nuevo' : 'Pedir acuerdo y documentos'}</button>`);
@@ -2952,6 +2962,7 @@ async function htmlEquipo() {
     : `${inv.por_autorizar.map(x => `<div class="solicitud">
           <div><b>🔑 ${esc(x.para)} creó su cuenta</b><small>${esc(x.email || '')} · nivel ${esc(x.nivel)}${x.nombre_host ? ' (' + esc(x.nombre_host) + ')' : ''} · ${fechaHora(x.usada_en)}</small></div>
           ${x.expediente && htmlRedes(x.expediente.redes) ? `<div class="exp-linea">${htmlRedes(x.expediente.redes)}</div>` : ''}
+          ${x.expediente && htmlDisp(x.expediente.disponibilidad) ? `<div class="exp-linea">${htmlDisp(x.expediente.disponibilidad)}</div>` : ''}
           ${x.expediente ? `<div class="exp-linea">Revisa antes de autorizar: ${htmlDocs(x.expediente.archivos)}${x.expediente.firmado_en ? `<button type="button" class="btn-arrep" data-acuerdo="${x.expediente.id}">Acuerdo firmado</button>` : ''}</div>` : ''}
           <div class="fila-botones"><button type="button" class="btn btn-marca" data-inv-autorizar="${x.id}" data-quien="${esc(x.para)}" data-nivel-inv="${esc(x.nivel)}">Autorizar</button>
             <button type="button" class="btn btn-secundario" data-inv-rechazar="${x.id}" data-quien="${esc(x.para)}" data-con-docs="${x.expediente ? '1' : ''}">Rechazar</button></div>
@@ -3120,7 +3131,7 @@ function conectarEquipo(raiz) {
       html: `<div class="formulario"><label>Nombre de la persona<input id="pe-nombre" maxlength="60" value="${esc(b.dataset.nombre)}" autocapitalize="words" autocomplete="off"></label>
         <label class="pt-casilla"><input type="checkbox" id="pe-docs" checked><span>Identificación oficial y comprobante de domicilio</span></label>
         <label class="pt-casilla"><input type="checkbox" id="pe-acuerdo" checked><span>Firma del acuerdo: confidencialidad y cuidado de clientes${host ? ', uso de imagen y redes sociales' : ''}</span></label>
-        <p class="nota">Se crea un enlace personal de un solo uso (48 horas). Como ya tiene cuenta, solo sube sus documentos y firma${host ? ' (y escribe sus redes sociales)' : ''}; te llega un aviso cuando termine.</p></div>`,
+        <p class="nota">Se crea un enlace personal de un solo uso (48 horas). Como ya tiene cuenta, solo sube sus documentos y firma${host ? ' (y escribe sus redes sociales y sus horarios)' : ''}; te llega un aviso cuando termine.</p></div>`,
       botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Crear enlace', valor: el => {
         const d = $('#pe-docs', el).checked, a = $('#pe-acuerdo', el).checked;
         if (!d && !a) { toast('Elige qué le vas a pedir.', 'error'); return undefined; }

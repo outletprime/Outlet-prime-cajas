@@ -33,6 +33,21 @@
   .firma-caja .linea { position: absolute; left: 16px; right: 16px; bottom: 38px; border-bottom: 1px solid #c9c7c2; pointer-events: none; }
   .firma-caja .pista { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: #a3a09a; font-size: 13px; font-weight: 400; pointer-events: none; }
   .enlace { background: none; border: 0; padding: 6px 0; margin: 0; width: auto; color: var(--marca); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+  /* Calendario de la semana: días arriba, horas a la izquierda. Se toca la hora en que se quiere empezar. */
+  .cal { display: grid; grid-template-columns: 38px repeat(7, minmax(0, 1fr)); border: 1.5px solid var(--borde); border-radius: 12px; overflow: hidden; background: #fff; user-select: none; -webkit-user-select: none; }
+  .cal-dia { padding: 8px 0 7px; text-align: center; font-size: 13px; font-weight: 700; background: #f3f2ef; border-bottom: 1.5px solid var(--borde); }
+  .cal-dia.esq { background: #f3f2ef; }
+  .cal-hora { height: 30px; padding: 2px 5px 0 0; text-align: right; font-size: 10.5px; line-height: 1; color: var(--suave); border-top: 1px solid #ecebe7; background: #faf9f7; }
+  .cal-celda { height: 30px; margin: 0; padding: 0; width: auto; border: 0; border-top: 1px solid #ecebe7; border-left: 1px solid #ecebe7; border-radius: 0; background: #fff; color: #fff; font: inherit; font-size: 10.5px; font-weight: 700; line-height: 1; cursor: pointer; overflow: hidden; white-space: nowrap; }
+  .cal-celda.ini { background: var(--marca); border-top-color: var(--marca); border-radius: 7px 7px 0 0; }
+  .cal-celda.fin { background: var(--marca); border-top-color: var(--marca); border-radius: 0 0 7px 7px; }
+  .cal-celda.desc { background: repeating-linear-gradient(135deg, #f1efeb 0 5px, #e2dfd9 5px 10px); cursor: default; }
+  .cal-celda.no { background: #f7f6f3; cursor: default; }
+  .cal-leyenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0; font-size: 13px; color: var(--suave); }
+  .cal-leyenda i { display: inline-block; width: 14px; height: 14px; margin-right: 5px; border-radius: 4px; vertical-align: -2px; }
+  .cal-resumen { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: #fafaf9; border: 1.5px solid var(--borde); font-size: 14.5px; }
+  .cal-resumen b { display: inline-block; min-width: 86px; }
+  .cal-aviso { min-height: 1.3em; margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--marca); }
   .casilla { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-weight: 400; }
   .casilla input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--marca); }
   button.principal, .boton { display: block; width: 100%; padding: 16px; margin-top: 10px; font: inherit; font-weight: 700; color: #fff; background: var(--marca); border: 0; border-radius: 14px; cursor: pointer; text-align: center; text-decoration: none; }
@@ -152,8 +167,19 @@
     const cuenta = !v.ya_tiene_cuenta, docs = !!v.pide_documentos, acuerdo = v.pide_acuerdo && v.acuerdo, redes = !!v.pide_redes;
     const REDES = [['tiktok', 'TikTok', '@tu_usuario'], ['facebook', 'Facebook', 'Nombre o enlace de tu perfil o página'], ['instagram', 'Instagram', '@tu_usuario'], ['youtube', 'YouTube', 'Nombre o enlace de tu canal'], ['otra', 'Otra red', 'Cuál y tu usuario']];
     const tengo = v.redes || {};
+    // Horarios: calendario libre. Cada host toca la hora en que quiere empezar; se marcan 2 horas
+    // y la hora siguiente queda de descanso (las reglas las manda la base).
+    const H = v.horario || null;
+    const horarios = redes && !!H;
+    const DURA = H ? H.dura : 2, SEPARA = H ? H.dura + H.descanso : 3;
+    const DIAS = [['lun', 'Lunes', 'Lun'], ['mar', 'Martes', 'Mar'], ['mie', 'Miércoles', 'Mié'], ['jue', 'Jueves', 'Jue'], ['vie', 'Viernes', 'Vie'], ['sab', 'Sábado', 'Sáb'], ['dom', 'Domingo', 'Dom']];
+    const h12 = h => ((h + 11) % 12) + 1;
+    const ap = h => (h % 24) < 12 ? 'a.m.' : 'p.m.';
+    const bloqueTxt = h => ap(h) === ap(h + DURA) ? `${h12(h)}–${h12(h + DURA)} ${ap(h)}` : `${h12(h)} ${ap(h)}–${h12(h + DURA)} ${ap(h + DURA)}`;
+    const elegidos = {};   // { lun: [11, 17], ... } hora en que empieza cada transmisión
+    DIAS.forEach(([k]) => { elegidos[k] = ((v.disponibilidad || {})[k] || []).filter(h => H && h >= H.desde && h <= H.hasta).sort((a, b) => a - b); });
     let n = 0;
-    const paso = t => (cuenta + docs + !!acuerdo + redes > 1 ? `<h2><span>${++n}</span>${t}</h2>` : `<h2>${t}</h2>`);
+    const paso = t => (cuenta + docs + !!acuerdo + redes + horarios > 1 ? `<h2><span>${++n}</span>${t}</h2>` : `<h2>${t}</h2>`);
     caja.innerHTML = `
       <h1>Hola, ${esc(v.para)} 👋</h1>
       <p class="sub">${cuenta ? 'Te invitaron al sistema de Outlet Prime. Crea tu cuenta; solo toma unos minutos.' : 'Outlet Prime te pide completar tu expediente. Solo toma unos minutos.'}</p>
@@ -166,6 +192,12 @@
         ${redes ? `${paso('Tus redes sociales')}
           <p class="ayuda">Escribe tu usuario o pega el enlace de las redes donde transmites. Llena las que tengas (por lo menos una). <b>Nunca te pediremos tu contraseña.</b></p>
           ${REDES.map(([k, nombre, pista]) => `<label>${nombre}<input name="red_${k}" type="text" maxlength="200" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="${pista}" value="${esc(tengo[k] || '')}"></label>`).join('')}` : ''}
+        ${horarios ? `${paso('Tus horarios para transmitir')}
+          <p class="ayuda">Toca en el calendario la <b>hora en que quieres empezar</b>. Cada transmisión dura <b>${DURA} horas</b> y después hay <b>${H.descanso} hora</b> libre antes de la siguiente. Marca todos los días y horas en que podrías transmitir. Para quitar una, tócala otra vez.</p>
+          <div class="cal" id="cal" role="group" aria-label="Calendario de la semana"></div>
+          <div class="cal-leyenda"><span><i style="background:var(--marca)"></i>Tu transmisión</span><span><i style="background:repeating-linear-gradient(135deg,#f1efeb 0 4px,#d9d6cf 4px 8px)"></i>Hora libre</span></div>
+          <p class="cal-aviso" id="cal-aviso" role="status"></p>
+          <div class="cal-resumen" id="cal-resumen"></div>` : ''}
         ${docs ? `${paso('Tus documentos')}
           <p class="ayuda">Sube una foto clara (que se lea todo) o un PDF. Se guardan de forma privada: solo la titular de Outlet Prime puede verlos.</p>
           <label>Identificación oficial, por el frente <small>(INE o pasaporte)</small><input name="id_frente" type="file" accept="image/*,application/pdf" required></label>
@@ -188,6 +220,48 @@
     const textoBoton = boton.textContent;
     const firma = acuerdo ? montarFirma(document.getElementById('firma'), hay => { document.getElementById('pista').hidden = hay; }) : null;
     if (firma) document.getElementById('borrar-firma').onclick = () => firma.borrar();
+    if (horarios) {
+      const cal = document.getElementById('cal'), aviso = document.getElementById('cal-aviso'), resumen = document.getElementById('cal-resumen');
+      const horaCorta = h => `${h12(h)} ${h % 24 < 12 ? 'am' : 'pm'}`;
+      // ¿Se puede empezar a esa hora? Solo si queda separada de las demás del mismo día
+      const cabe = (d, h) => h >= H.desde && h <= H.hasta && elegidos[d].every(s => Math.abs(s - h) >= SEPARA);
+      const pintarCal = () => {
+        let html = '<div class="cal-dia esq"></div>' + DIAS.map(d => `<div class="cal-dia">${d[2]}</div>`).join('');
+        for (let h = H.desde; h < H.hasta + DURA; h++) {
+          html += `<div class="cal-hora">${horaCorta(h)}</div>`;
+          for (const [d, nombre] of DIAS) {
+            const inicio = elegidos[d].find(s => h >= s && h < s + DURA);
+            let clase = '', texto = '', etiqueta = `${nombre}, ${horaCorta(h)}`;
+            if (inicio !== undefined) {
+              clase = h === inicio ? 'ini' : 'fin';
+              if (h === inicio) texto = `${h12(inicio)}–${h12(inicio + DURA)}`;
+              etiqueta = `${nombre}, ${bloqueTxt(inicio)}: elegido. Toca para quitar`;
+            } else if (elegidos[d].some(s => h >= s + DURA && h < s + SEPARA)) { clase = 'desc'; etiqueta += ': hora libre'; }
+            else if (!cabe(d, h)) clase = 'no';
+            html += `<button type="button" class="cal-celda ${clase}" data-d="${d}" data-h="${h}" aria-label="${etiqueta}">${texto}</button>`;
+          }
+        }
+        cal.innerHTML = html;
+        const dias = DIAS.filter(([k]) => elegidos[k].length);
+        resumen.innerHTML = dias.length
+          ? dias.map(([k, nombre]) => `<div><b>${nombre}:</b> ${elegidos[k].map(bloqueTxt).join(', ')}</div>`).join('')
+          : 'Todavía no eliges ningún horario.';
+      };
+      cal.addEventListener('click', e => {
+        const c = e.target.closest('.cal-celda');
+        if (!c) return;
+        const d = c.dataset.d, h = Number(c.dataset.h);
+        const inicio = elegidos[d].find(s => h >= s && h < s + DURA);
+        aviso.textContent = '';
+        if (inicio !== undefined) elegidos[d] = elegidos[d].filter(s => s !== inicio);
+        else if (cabe(d, h)) elegidos[d] = elegidos[d].concat(h).sort((a, b) => a - b);
+        else aviso.textContent = h > H.hasta
+          ? `A esa hora ya no alcanzan las ${DURA} horas. Empieza a más tardar a las ${horaCorta(H.hasta)}.`
+          : `Ahí no cabe: cada transmisión dura ${DURA} horas y debe quedar ${H.descanso} hora libre antes de la siguiente.`;
+        pintarCal();
+      });
+      pintarCal();
+    }
     const fallo = (msg, campo) => { error.textContent = msg; if (campo && campo.focus) campo.focus(); if (campo && campo.scrollIntoView) campo.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
     f.onsubmit = async e => {
@@ -205,6 +279,12 @@
         misRedes = {};
         REDES.forEach(([k]) => { const x = f['red_' + k].value.trim(); if (x) misRedes[k] = x; });
         if (!Object.keys(misRedes).length) return fallo('Escribe por lo menos una de tus redes sociales.', f.red_tiktok);
+      }
+      let misHorarios = null;
+      if (horarios) {
+        misHorarios = {};
+        DIAS.forEach(([k]) => { if (elegidos[k].length) misHorarios[k] = elegidos[k].slice(); });
+        if (!Object.keys(misHorarios).length) return fallo('Elige en el calendario por lo menos un horario en el que puedas transmitir.', document.getElementById('cal'));
       }
       if (docs) {
         if (!f.id_frente.files[0]) return fallo('Falta la foto de tu identificación (por el frente).', f.id_frente);
@@ -238,7 +318,7 @@
           }
         }
         boton.textContent = cuenta ? 'Creando tu cuenta…' : 'Guardando…';
-        const { data, error: err } = await sb.functions.invoke('invitacion', { body: { token, email, password: pass, acuerdo: datosAcuerdo, redes: misRedes } });
+        const { data, error: err } = await sb.functions.invoke('invitacion', { body: { token, email, password: pass, acuerdo: datosAcuerdo, redes: misRedes, disponibilidad: misHorarios } });
         if (err) throw new Error('No se pudo terminar. Revisa tu internet e intenta de nuevo.');
         if (!data || !data.ok) throw new Error((data && data.error) || 'No se pudo terminar el registro.');
         f.reset();
