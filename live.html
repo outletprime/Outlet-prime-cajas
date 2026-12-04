@@ -250,6 +250,23 @@ body.host #vista { max-width: none; padding: calc(var(--sup) + 14px) 20px 24px; 
 .host-ap { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; border-radius: 14px; background: var(--superficie); border: 1px solid var(--borde); font-size: clamp(20px, 2.6vw, 30px); }
 .host-ap .cas { color: var(--marca); font-weight: 800; }
 .host-ap small { font-size: .6em; color: var(--texto-2); }
+/* Nivel Host: su live y sus resultados */
+.host-fila { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 9px 12px; border-radius: 10px; background: var(--superficie-2); font-size: 15px; }
+.host-fila > span { min-width: 0; overflow-wrap: anywhere; }
+.host-fila b { font-variant-numeric: tabular-nums; margin-right: 6px; }
+.host-fila small { white-space: nowrap; }
+.host-coment { padding: 9px 12px; border-radius: 10px; background: var(--superficie-2); font-size: 15px; overflow-wrap: anywhere; }
+.host-coment small { margin-left: 6px; }
+.res-datos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.res-datos div { padding: 8px 10px; border-radius: 10px; background: var(--superficie-2); min-width: 0; }
+.res-datos small { display: block; }
+.res-datos b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.res-cab { display: flex; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; }
+.host-tarjeta { display: grid; gap: 2px; width: 100%; text-align: left; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--borde); background: var(--superficie); color: var(--texto); font: inherit; cursor: pointer; }
+.host-tarjeta span { color: var(--texto-2); font-size: 14px; }
+.host-tarjeta[aria-pressed="true"] { border-color: var(--marca); box-shadow: 0 0 0 1px var(--marca); }
+.host-datos { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 8px; align-items: end; }
+@media (max-width: 520px) { .host-datos { grid-template-columns: minmax(0, 1fr) 100px; } .host-datos button { grid-column: 1 / -1; } }
 
 .acomodo { display: grid; gap: 8px; }
 .acomodo-fila { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--superficie); border: 1px solid var(--borde); }
@@ -481,7 +498,7 @@ async function accion(fn, okMsg) {
 
 /* ---------- Nivel de acceso ---------- */
 let ROL = null;
-const NIVELES = { duena: 'Dueña', supervisor: 'Supervisor · ver y registrar clientas', operacion: 'Operación', live: 'Operación live · acomodo', presentadora: 'Presentadora · solo avisos de DM', resurtido: 'Resurtido · solo reponer racks' };
+const NIVELES = { duena: 'Dueña', supervisor: 'Supervisor · ver y registrar clientas', operacion: 'Operación', live: 'Operación live · acomodo', presentadora: 'Host · su live y sus resultados', resurtido: 'Resurtido · solo reponer racks' };
 const puede = {
   operar: () => ROL === 'duena' || ROL === 'operacion',
   duena: () => ROL === 'duena',
@@ -506,7 +523,7 @@ let usuario = null;
 async function q(consulta) { const { data, error } = await consulta; if (error) throw error; return data; }
 async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
 
-const D = { live: null, prime: null, primeProg: [], cfg: null, feed: [], tablero: [], vistos: new Set(), primeraCarga: true, dms: [], agente: [], cargadoEn: Date.now() };
+const D = { live: null, prime: null, primeProg: [], cfg: null, feed: [], tablero: [], vistos: new Set(), primeraCarga: true, dms: [], agente: [], cargadoEn: Date.now(), hosts: [], hostsEn: 0 };
 async function cargar() {
   const [lives, cfg, tablero] = await Promise.all([
     q(sb.from('lives').select('*').in('estado', ['activo', 'programado']).order('programado_para', { ascending: true }).limit(50)),
@@ -518,6 +535,8 @@ async function cargar() {
   D.primeProg = lives.filter(l => l.tipo === 'prime' && l.estado === 'programado');
   D.cfg = cfg[0] || {};
   D.tablero = tablero;
+  // Personas con nivel Host (para elegir quién presenta); se vuelve a pedir cada minuto
+  if (Date.now() - D.hostsEn > 60000) { D.hostsEn = Date.now(); D.hosts = await rpc('hosts_lista').catch(() => []) || []; }
   D.feed = D.live
     ? await q(sb.from('live_feed').select('*').eq('live_id', D.live.id).in('estado', ['apartada', 'espera', 'pagada']).order('creado_en', { ascending: false }).limit(500))
     : [];
@@ -1278,25 +1297,103 @@ function conectarResurtir(raiz) {
   };
 }
 
-/* ---------- Presentadora: a quién pedirle DM ---------- */
+/* ---------- Host: su live (comentarios, prendas pedidas y a quién pedirle DM) ----------
+ * La host solo recibe lo suyo y, de las clientas, solo el usuario y la red (función host_pantalla). */
+const redDe = r => RED[r] || (r === 'manual' ? 'Panel' : (r || ''));
 async function vistaPresentadora() {
-  const [p, est] = await Promise.all([rpc('presentadora_pantalla'), estadoAvisos()]);
+  const [p, est] = await Promise.all([rpc('host_pantalla'), estadoAvisos()]);
   const t0 = Date.now();
-  return `
-    ${est.modo !== 'activo' ? `<div class="banner banner-aviso">${IC.alerta}<span>Tu celular todavía no recibe los avisos. <a href="#ajustes" data-ir="ajustes">Actívalos en Ajustes</a>.</span></div>` : ''}
-    <span class="chip ${p.en_vivo ? 'chip-vivo' : ''}" style="justify-self:start">${p.en_vivo ? '<span class="punto-vivo"></span>EN VIVO' : 'SIN LIVE'}</span>
-    <p class="nota">Aquí salen las clientas nuevas que fueron las <b>primeras</b> en pedir una prenda. Pídeles al aire que te manden DM y toca la tarjeta cuando ya se lo pediste.</p>
+  const avisos = est.modo !== 'activo' ? `<div class="banner banner-aviso">${IC.alerta}<span>Tu celular todavía no recibe los avisos. <a href="#ajustes" data-ir="ajustes">Actívalos en Ajustes</a>.</span></div>` : '';
+  const falta = p.falta_nombre ? `<div class="banner banner-info">${IC.info}<span>Pídele a una Dueña que escriba tu nombre de host en <b>Ajustes → Equipo</b>, para que tus lives queden a tu nombre.</span></div>` : '';
+  if (!p.mio) return `${avisos}${falta}
+    <span class="chip" style="justify-self:start">${p.en_vivo ? 'EN VIVO: OTRA HOST' : 'SIN LIVE'}</span>
+    <div class="vacio">${IC.vivo}<h2>${p.en_vivo ? 'Ahorita no es tu live' : 'No hay live en curso'}</h2>
+      <p>Cuando empiece tu live, aquí verás los comentarios, las prendas que te van pidiendo y a quién pedirle DM.</p></div>`;
+  const n = p.n || {};
+  return `${avisos}${falta}
+    <span class="chip chip-vivo" style="justify-self:start"><span class="punto-vivo"></span>EN VIVO desde ${hora(p.desde)}</span>
+    <div class="kpis">
+      <div class="kpi"><small>Comentarios</small><b>${n.comentarios || 0}</b></div>
+      <div class="kpi"><small>Personas</small><b>${n.personas || 0}</b></div>
+      <div class="kpi"><small>Prendas pedidas</small><b>${n.pedidas || 0}</b></div>
+      <div class="kpi"><small>Clientas</small><b>${n.clientas || 0}</b></div>
+    </div>
+    <h3 class="seccion">🙋 Pide DM</h3>
+    <p class="nota">Clientas nuevas que fueron las <b>primeras</b> en pedir una prenda. Pídeles al aire que te manden DM y toca la tarjeta cuando ya se lo pediste.</p>
     ${p.dms.length ? p.dms.map(d => `<button type="button" class="host-dm${d.pedido_en ? ' pedido' : ''}" ${d.pedido_en ? '' : `data-pres-pedido="${d.id}"`}>
         <b>@${esc(d.usuario)}</b>
-        <span>${esc(RED[d.red] || d.red)} · pidió ${(d.prendas || []).map(num4).join(', ')} · <span data-fin="${t0 + d.segundos * 1000}">${mmss(d.segundos)}</span></span>
+        <span>${esc(redDe(d.red))} · pidió ${(d.prendas || []).map(esc).join(', ')} · <span data-fin="${t0 + d.segundos * 1000}">${mmss(d.segundos)}</span></span>
         <span>${d.pedido_en ? '✓ ya se lo pediste' : 'Toca cuando se lo pidas'}</span>
-      </button>`).join('') : '<div class="vacio"><p style="font-size:20px">Nadie pendiente 👌</p></div>'}`;
+      </button>`).join('') : '<p class="nota">Nadie pendiente 👌</p>'}
+    <h3 class="seccion">Prendas pedidas</h3>
+    ${p.pedidas.length ? `<div class="feed">${p.pedidas.map(a => `<div class="host-fila"><span><b>${esc(a.clave)}</b>${a.usuario ? '@' + esc(a.usuario) : 'Apartada desde el panel'}</span><small>${esc(redDe(a.red))} · ${hora(a.en)}</small></div>`).join('')}</div>`
+      : '<p class="nota">Todavía no te piden prendas.</p>'}
+    <h3 class="seccion">Comentarios</h3>
+    ${p.comentarios.length ? `<div class="feed">${p.comentarios.map(c => `<div class="host-coment"><b>${c.usuario ? '@' + esc(c.usuario) : 'Sin usuario'}</b><small>${esc(redDe(c.red))} · ${hora(c.en)}</small><br>${esc(c.texto || '')}</div>`).join('')}</div>`
+      : '<p class="nota">Todavía no llegan comentarios.</p>'}`;
 }
 function conectarPresentadora(raiz) {
   $$('[data-ir]', raiz).forEach(a => a.onclick = e => { e.preventDefault(); irA(a.dataset.ir); });
   $$('[data-pres-pedido]', raiz).forEach(b => b.onclick = async () => {
     if (await accion(() => rpc('presentadora_dm_pedido', { p_dm: b.dataset.presPedido }))) pintar();
   });
+}
+
+/* ---------- Resultados de la host ----------
+ * La host ve los suyos; una Dueña ve a todas las hosts lado a lado y elige de quién ver el detalle.
+ * No se cuenta la lista de espera. La comisión solo sale si una Dueña la escribió en Ajustes → Equipo. */
+let hostVista = null;
+const fechaLive = v => v ? new Date(v).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+const duracion = m => { const n = Math.max(0, Number(m) || 0); return n >= 60 ? `${Math.floor(n / 60)} h ${String(n % 60).padStart(2, '0')} min` : `${n} min`; };
+const comisionDe = (cobrado, pct) => Math.round(Number(cobrado || 0) * Number(pct)) / 100;
+async function vistaResultados() {
+  const esDuena = ROL === 'duena';
+  let cab = '';
+  if (esDuena) {
+    const hosts = await rpc('hosts_resumen');
+    if (!hosts.length) return `<div class="vacio">${IC.info}<h2>Todavía no hay hosts</h2>
+      <p>En <b>Ajustes → Equipo</b> dale a la persona el nivel <b>Host</b> y escribe con qué nombre presenta. Los lives que llevan ese nombre quedan a su cuenta.</p>
+      <button type="button" class="btn btn-secundario" data-ir="ajustes">Ir a Ajustes</button></div>`;
+    if (!hosts.some(h => h.usuario_id === hostVista)) hostVista = hosts[0].usuario_id;
+    cab = `<h3 class="seccion" style="margin-top:0">Hosts · últimos 30 días</h3>
+      ${hosts.map(h => `<button type="button" class="host-tarjeta" data-host="${h.usuario_id}" aria-pressed="${h.usuario_id === hostVista}">
+        <b>${esc(h.nombre)}${h.falta_nombre ? ' <small>(falta su nombre de host)</small>' : ''}</b>
+        <span>${h.lives} ${h.lives === 1 ? 'live' : 'lives'} · ${h.pagadas} pagadas de ${h.pedidas} pedidas · ${h.nuevas} nuevas</span>
+        <span>Cobrado <b>${dinero(h.cobrado)}</b>${h.comision != null ? ` · comisión ${Number(h.comision)}%: <b>${dinero(comisionDe(h.cobrado, h.comision))}</b>` : ' · sin comisión capturada'}</span>
+      </button>`).join('')}`;
+  }
+  const r = await rpc('host_resultados', esDuena ? { p_host: hostVista } : {});
+  const m = r.mes || {};
+  const conCom = r.comision != null;
+  const dato = (t, v) => `<div><small>${t}</small><b>${v}</b></div>`;
+  return `${cab}
+    ${!esDuena && r.falta_nombre ? `<div class="banner banner-info">${IC.info}<span>Pídele a una Dueña que escriba tu nombre de host en <b>Ajustes → Equipo</b>; mientras tanto tus lives no aparecen aquí.</span></div>` : ''}
+    <h3 class="seccion"${esDuena ? '' : ' style="margin-top:0"'}>${esDuena ? esc(r.nombre) + ' · ' : ''}Últimos 30 días</h3>
+    <div class="kpis">
+      <div class="kpi"><small>Lives</small><b>${m.lives || 0}</b></div>
+      <div class="kpi"><small>Prendas pedidas</small><b>${m.pedidas || 0}</b></div>
+      <div class="kpi"><small>Pagadas</small><b>${m.pagadas || 0}</b></div>
+      <div class="kpi"><small>Por pagar</small><b>${m.por_pagar || 0}</b></div>
+      <div class="kpi"><small>Comentarios</small><b>${m.comentarios || 0}</b></div>
+      <div class="kpi"><small>Usuarias nuevas</small><b>${m.nuevas || 0}</b></div>
+      <div class="kpi"><small>Cobrado</small><b>${dinero(m.cobrado)}</b></div>
+      ${conCom ? `<div class="kpi"><small>${esDuena ? 'Su' : 'Tu'} comisión (${Number(r.comision)}%)</small><b>${dinero(comisionDe(m.cobrado, r.comision))}</b></div>` : ''}
+    </div>
+    <p class="nota">Lo cobrado y la comisión cuentan solo las prendas ya pagadas. "Usuarias nuevas" son las que comentaron por primera vez.</p>
+    <h3 class="seccion">${esDuena ? 'Sus lives' : 'Tus lives'}</h3>
+    ${r.lives.length ? r.lives.map(l => `<div class="tarjeta">
+        <div class="res-cab"><b>${fechaLive(l.iniciado_en)} · ${hora(l.iniciado_en)}</b><small>${l.estado === 'activo' ? '<span class="chip chip-vivo"><span class="punto-vivo"></span>EN VIVO</span>' : duracion(l.minutos)}${l.titulo ? ' · ' + esc(l.titulo) : ''}</small></div>
+        <div class="res-datos">
+          ${dato('Comentarios', l.comentarios)}${dato('Personas', l.personas)}${dato('Usuarias nuevas', l.nuevas)}
+          ${dato('Prendas pedidas', l.pedidas)}${dato('Por pagar', l.por_pagar)}${dato('Pagadas', l.pagadas)}
+          ${dato('No se concretaron', l.sin_concretar)}${dato('Cobrado', dinero(l.cobrado))}${conCom ? dato('Comisión', dinero(comisionDe(l.cobrado, r.comision))) : ''}
+        </div>
+        ${Object.keys(l.por_red || {}).length ? `<small>Comentarios por red: ${Object.entries(l.por_red).map(([k, v]) => `${esc(redDe(k))} ${v}`).join(' · ')}</small>` : ''}
+      </div>`).join('') : `<div class="vacio"><p>${esDuena ? 'Todavía no tiene lives a su nombre.' : 'Todavía no tienes lives a tu nombre.'}</p></div>`}`;
+}
+function conectarResultados(raiz) {
+  $$('[data-ir]', raiz).forEach(a => a.onclick = e => { e.preventDefault(); irA(a.dataset.ir); });
+  $$('[data-host]', raiz).forEach(b => b.onclick = () => { hostVista = b.dataset.host; pintar(true); });
 }
 
 /* ---------- Pantalla para la host (monitor) ---------- */
@@ -1327,7 +1424,8 @@ function conectarHost(raiz) {
 
 /* ---------- Estructura ---------- */
 const VISTAS = [
-  { id: 'dm', nombre: 'Pide DM', icono: IC.vivo },
+  { id: 'dm', nombre: 'Mi live', icono: IC.vivo },
+  { id: 'resultados', nombre: 'Resultados', icono: IC.ok },
   { id: 'resurtir', nombre: 'Resurtir', icono: IC.prendas },
   { id: 'vivo', nombre: 'En vivo', icono: IC.vivo },
   { id: 'casilleros', nombre: 'Casilleros', icono: IC.casilleros },
@@ -1338,11 +1436,12 @@ const VISTAS = [
 ];
 const OCULTAS = ['host', 'resurtir'];   // vistas sin pestaña: pantalla host y, para quien no es de resurtido, el resurtido (se entra desde Prendas)
 // Niveles que solo tienen su pantalla y Ajustes (para activar sus avisos)
-const SOLO = { presentadora: ['dm', 'ajustes'], resurtido: ['resurtir', 'ajustes'] };
+const SOLO = { presentadora: ['dm', 'resultados', 'ajustes'], resurtido: ['resurtir', 'ajustes'] };
 // "Operación live" no usa el simulador de WhatsApp; Acomodo necesita la base nueva
-// La presentadora solo tiene "Pide DM" y Ajustes (para activar sus avisos)
+// La host solo tiene "Mi live", "Resultados" y Ajustes (para activar sus avisos). Las Dueñas entran a
+// "Resultados" desde Ajustes → Equipo (no tiene pestaña para ellas).
 const vistaVisible = v => SOLO[ROL] ? SOLO[ROL].includes(v.id)
-  : !['dm', 'resurtir'].includes(v.id) && !(v.id === 'whatsapp' && ROL === 'live') && !(v.id === 'acomodo' && !TIENE_COMENTARIOS);
+  : !['dm', 'resurtir', 'resultados'].includes(v.id) && !(v.id === 'whatsapp' && ROL === 'live') && !(v.id === 'acomodo' && !TIENE_COMENTARIOS);
 const existeVista = v => VISTAS.some(x => x.id === v) || OCULTAS.includes(v);
 let vista = (location.hash.replace('#', '') || 'vivo');
 if (!existeVista(vista)) vista = 'vivo';
@@ -1352,7 +1451,7 @@ function montar() {
     <header class="barra-sup">
       <img src="icons/logo-oscuro.png" alt="Outlet Prime">
       <h1 id="titulo">Live</h1>
-      ${ROL === 'supervisor' ? '<span class="chip chip-monitor">Monitor</span>' : ROL === 'operacion' ? '<span class="chip chip-monitor">Operación</span>' : ROL === 'live' ? '<span class="chip chip-monitor">Acomodo</span>' : ROL === 'resurtido' ? '<span class="chip chip-monitor">Resurtido</span>' : ROL === 'presentadora' ? '<span class="chip chip-monitor">Presentadora</span>' : ''}
+      ${ROL === 'supervisor' ? '<span class="chip chip-monitor">Monitor</span>' : ROL === 'operacion' ? '<span class="chip chip-monitor">Operación</span>' : ROL === 'live' ? '<span class="chip chip-monitor">Acomodo</span>' : ROL === 'resurtido' ? '<span class="chip chip-monitor">Resurtido</span>' : ROL === 'presentadora' ? '<span class="chip chip-monitor">Host</span>' : ''}
       ${['presentadora', 'resurtido'].includes(ROL) ? '' : `<a class="btn-cambio" href="index.html#/cajas" aria-label="Ir a la app de Cajas">${IC.cajas}<span>Cajas</span></a>`}
     </header>
     <section id="tareas" aria-label="Tareas por hacer"></section>
@@ -1364,7 +1463,7 @@ function montar() {
 }
 function irA(v) {
   // Cada nivel solo entra a sus pestañas (la pantalla host no es para la presentadora)
-  const permitidas = VISTAS.filter(vistaVisible).map(x => x.id).concat(SOLO[ROL] ? [] : OCULTAS.filter(o => o !== 'resurtir' || puede.verResurtido()));
+  const permitidas = VISTAS.filter(vistaVisible).map(x => x.id).concat(SOLO[ROL] ? [] : OCULTAS.filter(o => o !== 'resurtir' || puede.verResurtido()), puede.duena() ? ['resultados'] : []);
   if (!permitidas.includes(v)) v = permitidas[0];
   vista = v;
   tareasCuando = 0;   // al cambiar de pantalla se vuelven a contar las tareas
@@ -1379,7 +1478,7 @@ function marcarTabs() {
   if (p) { p.hidden = !pendientes; p.textContent = pendientes; }
   const pa = $('[data-punto="acomodo"]');
   if (pa) { pa.hidden = !D.porAcomodar; pa.textContent = D.porAcomodar; }
-  $('#titulo').textContent = (VISTAS.find(x => x.id === vista) || { nombre: 'Live' }).nombre;
+  $('#titulo').textContent = vista === 'resultados' && ROL === 'duena' ? 'Resultados de hosts' : (VISTAS.find(x => x.id === vista) || { nombre: 'Live' }).nombre;
   document.body.classList.toggle('host', vista === 'host');
 }
 async function pintar(cambioDeVista = false) {
@@ -1388,7 +1487,7 @@ async function pintar(cambioDeVista = false) {
   const v = $('#vista');
   if (cambioDeVista) v.innerHTML = '<div class="cargando"><div class="spinner"></div></div>';
   try {
-    const html = await ({ dm: vistaPresentadora, vivo: vistaVivo, casilleros: vistaCasilleros, acomodo: vistaAcomodo, prendas: vistaPrendas, whatsapp: vistaWhatsApp, ajustes: vistaAjustes, host: vistaHost, resurtir: vistaResurtir })[vista]();
+    const html = await ({ dm: vistaPresentadora, vivo: vistaVivo, casilleros: vistaCasilleros, acomodo: vistaAcomodo, prendas: vistaPrendas, whatsapp: vistaWhatsApp, ajustes: vistaAjustes, host: vistaHost, resurtir: vistaResurtir, resultados: vistaResultados })[vista]();
     if (html !== null) v.innerHTML = html;
     conectar[vista] && conectar[vista](v);
   } catch (e) {
@@ -1461,7 +1560,36 @@ async function cargarTareas(forzar = false) {
   finally { tareasCargando = false; }
 }
 
-const conectar = { host: conectarHost, acomodo: conectarAcomodo, dm: conectarPresentadora, resurtir: conectarResurtir };
+const conectar = { host: conectarHost, acomodo: conectarAcomodo, dm: conectarPresentadora, resurtir: conectarResurtir, resultados: conectarResultados };
+
+/* ---------- Quién presenta: se elige de las personas con nivel Host (o se escribe, si es otra) ---------- */
+let hostElegida = null;   // lo que eligió quien va a iniciar el live (se conserva aunque la pantalla se repinte)
+function htmlElegirHost(nombre, hostId) {
+  const campo = (oculto, valor) => `<label ${oculto ? 'hidden' : ''} data-host-otra>${D.hosts.length ? 'Nombre de quien presenta' : 'Host'}<input name="host" value="${esc(valor)}" maxlength="40" placeholder="Quién presenta" autocomplete="off" autocapitalize="words"></label>`;
+  if (!D.hosts.length) return campo(false, hostElegida && hostElegida.id === '' ? hostElegida.nombre : nombre);
+  const igual = D.hosts.find(h => h.usuario_id === hostId) || D.hosts.find(h => !hostId && h.nombre.toLowerCase() === String(nombre || '').trim().toLowerCase());
+  const sel = hostElegida ? hostElegida.id : (igual ? igual.usuario_id : '');
+  return `<label>Host<select name="host_id">
+      ${D.hosts.map(h => `<option value="${h.usuario_id}" ${h.usuario_id === sel ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}
+      <option value="" ${sel === '' ? 'selected' : ''}>Otra persona…</option>
+    </select></label>
+    ${campo(sel !== '', hostElegida && hostElegida.id === '' ? hostElegida.nombre : (igual ? '' : nombre))}`;
+}
+function conectarElegirHost(raiz) {
+  const sel = $('[name="host_id"]', raiz), otra = $('[data-host-otra]', raiz);
+  const guardar = () => { hostElegida = { id: sel ? sel.value : '', nombre: otra ? $('input', otra).value : '' }; };
+  if (sel) sel.onchange = () => { otra.hidden = sel.value !== ''; guardar(); };
+  if (otra) $('input', otra).oninput = guardar;
+}
+// Guarda en el live la host elegida (por su cuenta) o el nombre escrito
+async function guardarHostLive(liveId, raiz, actual) {
+  const sel = $('[name="host_id"]', raiz), txt = $('[name="host"]', raiz);
+  if (sel && sel.value) { if (sel.value !== (actual && actual.host_id)) await rpc('live_host_elegir', { p_live: liveId, p_host: sel.value }); return true; }
+  const nombre = txt ? txt.value.trim() : '';
+  if (!nombre) return false;
+  if (nombre !== ((actual && actual.host) || '') || (actual && actual.host_id)) await rpc('live_host', { p_live: liveId, p_host: nombre });
+  return true;
+}
 
 /* ---------- En vivo ---------- */
 function posicionesEspera(feed) {
@@ -1494,7 +1622,7 @@ function vistaRedes() {
       ${sinClabe ? `<div class="banner banner-aviso">${IC.alerta}<span>Falta la CLABE para cobrar. <a href="#ajustes" data-ir="ajustes">Ponla en Ajustes</a> antes de cerrar el live.</span></div>` : ''}
       ${puede.operar() ? `<form class="tarjeta" id="f-iniciar">
         <label>Nombre del live (opcional)<input name="titulo" placeholder="Ej. Live mañana" maxlength="60" autocomplete="off"></label>
-        <label>Host<input name="host" value="${esc((D.cfg && D.cfg.host) || '')}" maxlength="40" placeholder="Quién presenta" autocomplete="off" autocapitalize="words"></label>
+        ${htmlElegirHost((D.cfg && D.cfg.host) || '', null)}
         <button class="btn btn-marca btn-grande">${IC.vivo} Iniciar live</button>
       </form>` : ''}
       ${porCobrar.length ? `<div class="banner banner-info">${IC.info}<span>${porCobrar.length} ${porCobrar.length === 1 ? 'clienta tiene' : 'clientas tienen'} pago pendiente del último live. <a href="#casilleros" data-ir="casilleros">Ver casilleros</a></span></div>` : ''}`;
@@ -1635,21 +1763,31 @@ conectar.vivo = raiz => {
     e.preventDefault();
     const ok = await accion(async () => {
       const l = await rpc('live_iniciar', { p_titulo: f.titulo.value, p_usuario: usuario.nombre });
-      const host = f.host ? f.host.value.trim() : '';
-      if (l && l.id && host && host !== (l.host || '')) await rpc('live_host', { p_live: l.id, p_host: host });
+      if (l && l.id) await guardarHostLive(l.id, f, l);
       return l;
     }, 'Live iniciado. El bot ya está apartando.');
-    if (ok) { D.vistos.clear(); D.primeraCarga = true; pintar(); }
+    if (ok) { hostElegida = null; D.vistos.clear(); D.primeraCarga = true; pintar(); }
   };
+  if (f) conectarElegirHost(f);
   const ch = $('#cambiar-host', raiz);
   if (ch) ch.onclick = async () => {
-    const nueva = await modal({
+    hostElegida = null;
+    const liveId = D.live.id;
+    const guardado = await modal({
       titulo: 'Host de este live',
-      html: `<div class="formulario"><label>Quién presenta<input id="host-live" value="${esc(D.live.host || '')}" maxlength="40" autocomplete="off" autocapitalize="words"></label>
-        <p class="nota">Sale en las notas de cobro de este live. Para cambiar la host de todos los lives nuevos: Ajustes → Host de los lives.</p></div>`,
-      botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Guardar', valor: el => $('#host-live', el).value.trim() || (toast('Escribe el nombre de la host.', 'error'), undefined) }],
+      html: `<div class="formulario" id="host-live">${htmlElegirHost(D.live.host || '', D.live.host_id || null)}
+        <p class="nota">Sale en las notas de cobro de este live y decide a qué host se le cuentan sus resultados. Para cambiar la host de todos los lives nuevos: Ajustes → Host de los lives.</p></div>`,
+      alAbrir: el => conectarElegirHost(el),
+      botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Guardar', valor: el => {
+        const sel = $('[name="host_id"]', el), txt = $('[name="host"]', el);
+        if (!(sel && sel.value) && !(txt && txt.value.trim())) { toast('Elige o escribe quién presenta.', 'error'); return undefined; }
+        return { id: sel ? sel.value : '', nombre: txt ? txt.value.trim() : '' };
+      } }],
     });
-    if (nueva && await accion(() => rpc('live_host', { p_live: D.live.id, p_host: nueva }), 'Host guardada')) pintar();
+    hostElegida = null;
+    if (guardado && await accion(() => guardado.id
+        ? rpc('live_host_elegir', { p_live: liveId, p_host: guardado.id })
+        : rpc('live_host', { p_live: liveId, p_host: guardado.nombre }), 'Host guardada')) pintar();
   };
   const c = $('#cerrar-live', raiz);
   if (c) c.onclick = async () => {
@@ -2762,15 +2900,26 @@ function conectarAvisos(raiz) {
 
 /* ---------- Equipo y niveles (solo dueñas) ---------- */
 async function htmlEquipo() {
-  let gente = [], historial = [];
+  let gente = [], historial = [], datosHost = [];
   try {
-    [gente, historial] = await Promise.all([
+    [gente, historial, datosHost] = await Promise.all([
       rpc('equipo_listar'),
       q(sb.from('bitacora').select('*').order('id', { ascending: false }).limit(30)),
+      q(sb.from('equipo').select('usuario_id, nombre_host, comision').eq('rol', 'presentadora')).catch(() => []),
     ]);
   } catch (e) { return `<div class="tarjeta"><p class="nota">${esc(traducirError(e))}</p></div>`; }
+  const hostDe = Object.fromEntries(datosHost.map(h => [h.usuario_id, h]));
+  const filaHost = g => {
+    if (g.rol !== 'presentadora') return '';
+    const h = hostDe[g.usuario_id] || {};
+    return `<form class="host-datos" data-host-datos="${g.usuario_id}">
+        <label>Nombre con el que presenta<input name="nombre" value="${esc(h.nombre_host || '')}" maxlength="40" placeholder="Ej. Heidy" autocomplete="off" autocapitalize="words"></label>
+        <label>Comisión %<input name="comision" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="${h.comision ?? ''}" placeholder="—"></label>
+        <button class="btn btn-secundario btn-mini">Guardar</button>
+      </form>`;
+  };
   const pendientes = gente.filter(g => !g.rol).length;
-  const opciones = r => [['duena', 'Dueña'], ['supervisor', 'Supervisor · ver y ligar DMs'], ['operacion', 'Operación'], ['live', 'Operación live · acomodo'], ['presentadora', 'Presentadora · solo avisos de DM'], ['resurtido', 'Resurtido · solo reponer racks'], ['', 'Sin acceso']]
+  const opciones = r => [['duena', 'Dueña'], ['supervisor', 'Supervisor · ver y ligar DMs'], ['operacion', 'Operación'], ['live', 'Operación live · acomodo'], ['presentadora', 'Host · su live y sus resultados'], ['resurtido', 'Resurtido · solo reponer racks'], ['', 'Sin acceso']]
     .map(([v, t]) => `<option value="${v}" ${(r || '') === v ? 'selected' : ''}>${t}</option>`).join('');
   const DESC = {
     'pago registrado': d => `${d.folio} · ${dinero(d.monto_pagado)}${d.caja ? ' → caja ' + d.caja : ''}`,
@@ -2787,13 +2936,16 @@ async function htmlEquipo() {
   };
   return `<div class="tarjeta" id="equipo">
       <h3 class="seccion" style="margin:0">Equipo y niveles de acceso</h3>
-      <p class="nota"><b>Dueña:</b> todo. <b>Supervisor:</b> solo ve y recibe avisos. <b>Operación:</b> opera el live y mueve prendas; no registra pagos, no cambia ajustes ni invita mayoristas, y no borra. <b>Resurtido:</b> solo ve cuántas prendas pagadas hay que reponer en la sala; no ve clientas, pagos ni el live.</p>
+      <p class="nota"><b>Dueña:</b> todo. <b>Supervisor:</b> solo ve y recibe avisos. <b>Operación:</b> opera el live y mueve prendas; no registra pagos, no cambia ajustes ni invita mayoristas, y no borra. <b>Host:</b> solo ve su live (comentarios, prendas pedidas y a quién pedirle DM) y sus resultados; no ve teléfonos, domicilios, pagos ni a otras hosts. <b>Resurtido:</b> solo ve cuántas prendas pagadas hay que reponer en la sala; no ve clientas, pagos ni el live.</p>
       ${pendientes ? `<div class="banner banner-aviso">${IC.alerta}<span>${pendientes} ${pendientes === 1 ? 'persona no tiene' : 'personas no tienen'} nivel todavía: no ven nada hasta que se lo asignes.</span></div>` : ''}
       <div class="lista-invitadas">${gente.map(g => `
         <div class="miembro${g.rol ? '' : ' pendiente'}">
           <div><b>${esc(g.email)}</b><small>${g.ultimo_ingreso ? 'Último ingreso ' + fechaHora(g.ultimo_ingreso) : 'Nunca ha entrado'}</small></div>
           <select data-nivel="${g.usuario_id}" aria-label="Nivel de ${esc(g.email)}">${opciones(g.rol)}</select>
+          ${filaHost(g)}
         </div>`).join('')}</div>
+      <p class="nota"><b>Hosts:</b> escribe el nombre con el que presenta (el mismo que sale en las notas de cobro) para que sus lives queden a su cuenta. La comisión es opcional: si la dejas vacía, la host no ve ninguna comisión.</p>
+      <div class="fila-botones"><button type="button" class="btn btn-secundario" id="ver-resultados-hosts">Ver resultados de las hosts</button></div>
       <p class="nota">Para agregar a alguien: en Supabase entra a <b>Authentication → Users → Add user</b> y marca <b>Auto Confirm User</b>. Aparecerá aquí como "Sin acceso" para que le asignes nivel.</p>
       <details class="plegable"><summary>Historial de cambios</summary>
         ${historial.length ? `<div class="lista-simple">${historial.map(h => `<div><b>${esc(h.accion)}</b> · ${esc(describir(h))}<br><small>${esc(h.usuario || 'sistema')} · ${fechaHora(h.creado_en)}</small></div>`).join('')}</div>` : '<p class="nota">Todavía no hay cambios registrados.</p>'}
@@ -2809,6 +2961,13 @@ function conectarEquipo(raiz) {
     if (ok && quien === usuario.email && rol !== 'duena') { setTimeout(() => location.reload(), 1200); return; }
     pintar();
   });
+  $$('[data-host-datos]', raiz).forEach(f => f.onsubmit = async e => {
+    e.preventDefault();
+    const com = f.comision.value.trim();
+    if (await accion(() => rpc('equipo_host_datos', { p_usuario: f.dataset.hostDatos, p_nombre: f.nombre.value, p_comision: com === '' ? null : Number(com) }), 'Datos de la host guardados')) { D.hostsEn = 0; pintar(); }
+  });
+  const vr = $('#ver-resultados-hosts', raiz);
+  if (vr) vr.onclick = () => irA('resultados');
 }
 
 async function vistaAjustes() {
@@ -3253,10 +3412,10 @@ async function arrancar() {
   if (!ROL) return pantallaSinAcceso();
   TIENE_COMENTARIOS = !(await sb.from('live_dm').select('id', { head: true, count: 'exact' }).limit(1)).error;
   if (ROL === 'live' && !location.hash) vista = 'acomodo';
-  if (ROL === 'presentadora') vista = vista === 'ajustes' ? 'ajustes' : 'dm';
+  if (ROL === 'presentadora') vista = ['ajustes', 'resultados'].includes(vista) ? vista : 'dm';
   if (ROL === 'resurtido') vista = vista === 'ajustes' ? 'ajustes' : 'resurtir';
   if (vista === 'resurtir' && !puede.verResurtido()) vista = 'vivo';
-  if (!VISTAS.filter(vistaVisible).some(v => v.id === vista) && !OCULTAS.includes(vista)) vista = 'vivo';
+  if (!VISTAS.filter(vistaVisible).some(v => v.id === vista) && !OCULTAS.includes(vista) && !(vista === 'resultados' && puede.duena())) vista = 'vivo';
   montar();
   montarAyuda();
   pintar(true);
