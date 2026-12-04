@@ -12,19 +12,32 @@
   :root { --marca: #ce091e; --texto: #161616; --suave: #6b6965; --borde: #dedcd8; --fondo: #f6f5f3; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--fondo); color: var(--texto); font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  main { max-width: 440px; margin: 0 auto; padding: 24px 16px 40px; }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 16px 40px; }
   .tarjeta { background: #fff; border-radius: 18px; padding: 24px 20px; box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 24px rgba(0,0,0,.06); }
   .logo { display: block; width: 190px; max-width: 70%; margin: 4px auto 18px; }
   h1 { font-size: 24px; line-height: 1.2; margin: 0 0 6px; text-align: center; }
+  h2 { font-size: 18px; margin: 26px 0 4px; padding-top: 18px; border-top: 1px solid var(--borde); }
+  h2 span { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 6px; border-radius: 50%; background: var(--marca); color: #fff; font-size: 14px; }
   .sub { color: var(--suave); text-align: center; margin: 0 0 18px; }
-  .nivel { background: #fbe9eb; color: #8e0615; border-radius: 12px; padding: 10px 14px; margin: 0 0 18px; text-align: center; }
+  .ayuda { color: var(--suave); font-size: 14px; margin: 0 0 14px; }
+  .nivel { background: #fbe9eb; color: #8e0615; border-radius: 12px; padding: 10px 14px; margin: 0 0 6px; text-align: center; }
   label { display: block; font-weight: 600; margin: 0 0 14px; }
   label small { font-weight: 400; color: var(--suave); }
-  input { display: block; width: 100%; margin-top: 6px; padding: 14px; font: inherit; border: 1.5px solid var(--borde); border-radius: 12px; background: #fff; color: var(--texto); }
+  input[type="email"], input[type="password"], input[type="text"] { display: block; width: 100%; margin-top: 6px; padding: 14px; font: inherit; border: 1.5px solid var(--borde); border-radius: 12px; background: #fff; color: var(--texto); }
   input:focus { outline: none; border-color: var(--marca); box-shadow: 0 0 0 3px rgba(206,9,30,.15); }
-  button, .boton { display: block; width: 100%; padding: 16px; margin-top: 6px; font: inherit; font-weight: 700; color: #fff; background: var(--marca); border: 0; border-radius: 14px; cursor: pointer; text-align: center; text-decoration: none; }
+  input[type="file"] { display: block; width: 100%; margin-top: 6px; padding: 10px; font: inherit; font-size: 15px; border: 1.5px dashed var(--borde); border-radius: 12px; background: #fafaf9; }
+  .acuerdo { max-height: 280px; overflow: auto; -webkit-overflow-scrolling: touch; padding: 14px; border: 1.5px solid var(--borde); border-radius: 12px; background: #fafaf9; font-size: 15px; line-height: 1.5; white-space: pre-wrap; margin: 0 0 14px; }
+  .acuerdo b { display: block; margin-bottom: 8px; }
+  .firma-caja { position: relative; margin-top: 6px; border: 1.5px solid var(--borde); border-radius: 12px; background: #fff; overflow: hidden; }
+  .firma-caja canvas { display: block; width: 100%; height: auto; aspect-ratio: 32 / 17; touch-action: none; cursor: crosshair; }
+  .firma-caja .linea { position: absolute; left: 16px; right: 16px; bottom: 38px; border-bottom: 1px solid #c9c7c2; pointer-events: none; }
+  .firma-caja .pista { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: #a3a09a; font-size: 13px; font-weight: 400; pointer-events: none; }
+  .enlace { background: none; border: 0; padding: 6px 0; margin: 0; width: auto; color: var(--marca); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+  .casilla { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-weight: 400; }
+  .casilla input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--marca); }
+  button.principal, .boton { display: block; width: 100%; padding: 16px; margin-top: 10px; font: inherit; font-weight: 700; color: #fff; background: var(--marca); border: 0; border-radius: 14px; cursor: pointer; text-align: center; text-decoration: none; }
   button:disabled { opacity: .6; }
-  .error { color: var(--marca); font-weight: 600; min-height: 1.4em; margin: 8px 0 0; text-align: center; }
+  .error { color: var(--marca); font-weight: 600; min-height: 1.4em; margin: 10px 0 0; text-align: center; }
   .nota { color: var(--suave); font-size: 13px; text-align: center; margin: 18px 0 0; }
   .listo { text-align: center; }
   .listo .icono { font-size: 54px; line-height: 1; margin: 6px 0 10px; }
@@ -42,7 +55,9 @@
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script>
-/* Invitación al equipo de Outlet Prime: la persona crea su cuenta con un enlace de un solo uso.
+/* Invitación al equipo de Outlet Prime: la persona crea su cuenta con un enlace de un solo uso y, si se
+ * le pide, sube su identificación y su comprobante de domicilio y firma su acuerdo. Las hosts dan además
+ * sus redes sociales (solo usuario o enlace, nunca contraseñas).
  * El enlace viaja después del "#", así que no llega a ningún servidor al abrir la página.
  * La cuenta queda sin acceso hasta que la titular la autoriza desde su panel. */
 (() => {
@@ -51,55 +66,186 @@
   const token = (location.hash || '').replace(/^#/, '').trim().toLowerCase();
   const cfg = window.APP_CONFIG || {};
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const MAX_ARCHIVO = 8 * 1024 * 1024;
 
   const MOTIVO = {
     usada: ['✅', 'Esta invitación ya se usó', 'Tu cuenta ya está creada. En cuanto la autoricen podrás entrar al panel con tu correo y tu contraseña.'],
     autorizada: ['✅', 'Tu cuenta ya está autorizada', 'Ya puedes entrar al panel con tu correo y tu contraseña.'],
-    vencida: ['⏳', 'Esta invitación ya venció', 'Pídele a quien te invitó que te mande una nueva.'],
-    invalida: ['🔗', 'Este enlace no funciona', 'Revisa que lo hayas abierto completo o pídele a quien te invitó que te mande uno nuevo.'],
+    entregado: ['✅', 'Ya entregaste lo que se te pidió', 'No tienes que hacer nada más. ¡Gracias!'],
+    vencida: ['⏳', 'Este enlace ya venció', 'Pídele a quien te lo mandó que te mande uno nuevo.'],
+    invalida: ['🔗', 'Este enlace no funciona', 'Revisa que lo hayas abierto completo o pídele a quien te lo mandó que te mande uno nuevo.'],
   };
   const aviso = motivo => {
     const [icono, titulo, texto] = MOTIVO[motivo] || MOTIVO.invalida;
     caja.innerHTML = `<div class="listo"><div class="icono">${icono}</div><h1>${titulo}</h1><p class="sub">${texto}</p>
       ${['usada', 'autorizada'].includes(motivo) ? '<a class="boton" href="live.html">Entrar al panel</a>' : ''}</div>`;
   };
-  const listo = email => {
-    caja.innerHTML = `<div class="listo"><div class="icono">✅</div><h1>¡Tu cuenta quedó creada!</h1>
-      <p>Falta un paso que no depende de ti: que Outlet Prime <b>autorice</b> tu cuenta. Ya les llegó el aviso.</p>
-      <p class="sub">Cuando te confirmen, entra al panel con <b>${esc(email)}</b> y la contraseña que acabas de escribir.</p>
-      <a class="boton" href="live.html">Entrar al panel</a></div>`;
+  const listo = (v, email) => {
+    caja.innerHTML = v.ya_tiene_cuenta
+      ? `<div class="listo"><div class="icono">✅</div><h1>¡Listo, gracias!</h1>
+          <p>Ya quedó guardado lo que se te pidió. No tienes que hacer nada más.</p></div>`
+      : `<div class="listo"><div class="icono">✅</div><h1>¡Tu cuenta quedó creada!</h1>
+          <p>Falta un paso que no depende de ti: que Outlet Prime <b>autorice</b> tu cuenta. Ya les llegó el aviso.</p>
+          <p class="sub">Cuando te confirmen, entra al panel con <b>${esc(email)}</b> y la contraseña que acabas de escribir.</p>
+          <a class="boton" href="live.html">Entrar al panel</a></div>`;
+    window.scrollTo(0, 0);
   };
+
+  /* Las fotos se achican antes de subirlas (una foto del celular pesa varios megas). Los PDF se suben tal cual. */
+  async function prepararArchivo(archivo, nombre) {
+    if (!archivo) return null;
+    if (archivo.type === 'application/pdf') {
+      if (archivo.size > MAX_ARCHIVO) throw new Error(`El PDF de ${nombre} pesa demasiado (máximo 8 MB).`);
+      return archivo;
+    }
+    if (!/^image\//.test(archivo.type)) throw new Error(`${nombre}: sube una foto o un PDF.`);
+    let img;
+    try {
+      img = await new Promise((ok, mal) => {
+        const i = new Image(), u = URL.createObjectURL(archivo);
+        i.onload = () => { URL.revokeObjectURL(u); ok(i); };
+        i.onerror = () => { URL.revokeObjectURL(u); mal(new Error('foto')); };
+        i.src = u;
+      });
+    } catch (e) { throw new Error(`No se pudo leer la foto de ${nombre}. Tómala de nuevo.`); }
+    const escala = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * escala));
+    c.height = Math.max(1, Math.round(img.naturalHeight * escala));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+    if (!blob) throw new Error(`No se pudo preparar la foto de ${nombre}.`);
+    return blob;
+  }
+
+  /* Firma dibujada con el dedo (o el mouse). Devuelve funciones para saber si firmó y obtener la imagen. */
+  function montarFirma(lienzo, alCambiar) {
+    const ctx = lienzo.getContext('2d');
+    let trazo = 0, dibujando = false, ultimo = null;
+    const ajustar = () => {
+      lienzo.width = 640; lienzo.height = 340;   // tamaño fijo: no depende de cómo esté acomodada la página al cargar
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      trazo = 0; alCambiar(false);
+    };
+    const punto = e => { const r = lienzo.getBoundingClientRect(); return { x: (e.clientX - r.left) * lienzo.width / r.width, y: (e.clientY - r.top) * lienzo.height / r.height }; };
+    lienzo.addEventListener('pointerdown', e => { e.preventDefault(); lienzo.setPointerCapture(e.pointerId); dibujando = true; ultimo = punto(e); });
+    lienzo.addEventListener('pointermove', e => {
+      if (!dibujando) return;
+      e.preventDefault();
+      const p = punto(e);
+      ctx.beginPath(); ctx.moveTo(ultimo.x, ultimo.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      trazo += Math.hypot(p.x - ultimo.x, p.y - ultimo.y);
+      ultimo = p;
+      alCambiar(trazo > 120);
+    });
+    const soltar = () => { dibujando = false; };
+    lienzo.addEventListener('pointerup', soltar);
+    lienzo.addEventListener('pointercancel', soltar);
+    ajustar();
+    return { borrar: ajustar, firmo: () => trazo > 120 && lienzo.toDataURL('image/png').length > 800, imagen: () => lienzo.toDataURL('image/png') };
+  }
+
   const formulario = v => {
+    const cuenta = !v.ya_tiene_cuenta, docs = !!v.pide_documentos, acuerdo = v.pide_acuerdo && v.acuerdo, redes = !!v.pide_redes;
+    const REDES = [['tiktok', 'TikTok', '@tu_usuario'], ['facebook', 'Facebook', 'Nombre o enlace de tu perfil o página'], ['instagram', 'Instagram', '@tu_usuario'], ['youtube', 'YouTube', 'Nombre o enlace de tu canal'], ['otra', 'Otra red', 'Cuál y tu usuario']];
+    const tengo = v.redes || {};
+    let n = 0;
+    const paso = t => (cuenta + docs + !!acuerdo + redes > 1 ? `<h2><span>${++n}</span>${t}</h2>` : `<h2>${t}</h2>`);
     caja.innerHTML = `
       <h1>Hola, ${esc(v.para)} 👋</h1>
-      <p class="sub">Te invitaron al sistema de Outlet Prime. Crea tu cuenta; solo toma un momento.</p>
-      <p class="nivel">Tu nivel será: <b>${esc(v.nivel)}</b></p>
+      <p class="sub">${cuenta ? 'Te invitaron al sistema de Outlet Prime. Crea tu cuenta; solo toma unos minutos.' : 'Outlet Prime te pide completar tu expediente. Solo toma unos minutos.'}</p>
+      ${cuenta ? `<p class="nivel">Tu nivel será: <b>${esc(v.nivel)}</b></p>` : ''}
       <form id="f" novalidate>
-        <label>Tu correo<input name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" required></label>
-        <label>Crea tu contraseña <small>(mínimo 8 letras o números)</small><input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
-        <label>Repite tu contraseña<input name="password2" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
-        <button id="enviar">Crear mi cuenta</button>
+        ${cuenta ? `${paso('Tu cuenta')}
+          <label>Tu correo<input name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" required></label>
+          <label>Crea tu contraseña <small>(mínimo 8 letras o números)</small><input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+          <label>Repite tu contraseña<input name="password2" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>` : ''}
+        ${redes ? `${paso('Tus redes sociales')}
+          <p class="ayuda">Escribe tu usuario o pega el enlace de las redes donde transmites. Llena las que tengas (por lo menos una). <b>Nunca te pediremos tu contraseña.</b></p>
+          ${REDES.map(([k, nombre, pista]) => `<label>${nombre}<input name="red_${k}" type="text" maxlength="200" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="${pista}" value="${esc(tengo[k] || '')}"></label>`).join('')}` : ''}
+        ${docs ? `${paso('Tus documentos')}
+          <p class="ayuda">Sube una foto clara (que se lea todo) o un PDF. Se guardan de forma privada: solo la titular de Outlet Prime puede verlos.</p>
+          <label>Identificación oficial, por el frente <small>(INE o pasaporte)</small><input name="id_frente" type="file" accept="image/*,application/pdf" required></label>
+          <label>Identificación oficial, por atrás <small>(si es INE)</small><input name="id_reverso" type="file" accept="image/*,application/pdf"></label>
+          <label>Comprobante de domicilio <small>(luz, agua, teléfono o banco; de los últimos 3 meses)</small><input name="comprobante" type="file" accept="image/*,application/pdf" required></label>` : ''}
+        ${acuerdo ? `${paso('Acuerdo')}
+          <p class="ayuda">Léelo completo. Si tienes dudas, pregúntale a quien te invitó antes de firmar.</p>
+          <div class="acuerdo" tabindex="0"><b>${esc(acuerdo.titulo)}</b>${esc(acuerdo.texto)}</div>
+          <label>Tu nombre completo <small>(como aparece en tu identificación)</small><input name="nombre_legal" type="text" autocomplete="name" autocapitalize="words" maxlength="120" required></label>
+          <label style="margin-bottom:4px">Tu firma <small>(dibújala con el dedo)</small></label>
+          <div class="firma-caja"><canvas id="firma" aria-label="Espacio para firmar"></canvas><div class="linea"></div><div class="pista" id="pista">Firma aquí</div></div>
+          <button type="button" class="enlace" id="borrar-firma">Borrar y volver a firmar</button>
+          <label class="casilla" style="margin-top:10px"><input type="checkbox" name="mayor_edad"><span>Soy mayor de edad.</span></label>
+          <label class="casilla"><input type="checkbox" name="acepta"><span>Leí el acuerdo y lo <b>acepto</b>.</span></label>` : ''}
+        <button class="principal" id="enviar">${cuenta ? 'Crear mi cuenta' : 'Enviar'}</button>
         <p class="error" id="error" role="alert"></p>
       </form>
-      <p class="nota">Este enlace es personal y sirve una sola vez. Tu contraseña solo la conoces tú: nadie de Outlet Prime puede verla.</p>`;
+      <p class="nota">Este enlace es personal y sirve una sola vez.${cuenta ? ' Tu contraseña solo la conoces tú: nadie de Outlet Prime puede verla.' : ''}</p>`;
     const f = document.getElementById('f'), error = document.getElementById('error'), boton = document.getElementById('enviar');
+    const textoBoton = boton.textContent;
+    const firma = acuerdo ? montarFirma(document.getElementById('firma'), hay => { document.getElementById('pista').hidden = hay; }) : null;
+    if (firma) document.getElementById('borrar-firma').onclick = () => firma.borrar();
+    const fallo = (msg, campo) => { error.textContent = msg; if (campo && campo.focus) campo.focus(); if (campo && campo.scrollIntoView) campo.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+
     f.onsubmit = async e => {
       e.preventDefault();
-      const email = f.email.value.trim().toLowerCase(), pass = f.password.value;
       error.textContent = '';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { error.textContent = 'Escribe un correo válido.'; f.email.focus(); return; }
-      if (pass.length < 8) { error.textContent = 'La contraseña debe tener por lo menos 8 letras o números.'; f.password.focus(); return; }
-      if (pass !== f.password2.value) { error.textContent = 'Las dos contraseñas no son iguales.'; f.password2.focus(); return; }
-      boton.disabled = true; boton.textContent = 'Creando tu cuenta…';
+      let email = '', pass = '';
+      if (cuenta) {
+        email = f.email.value.trim().toLowerCase(); pass = f.password.value;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return fallo('Escribe un correo válido.', f.email);
+        if (pass.length < 8) return fallo('La contraseña debe tener por lo menos 8 letras o números.', f.password);
+        if (pass !== f.password2.value) return fallo('Las dos contraseñas no son iguales.', f.password2);
+      }
+      let misRedes = null;
+      if (redes) {
+        misRedes = {};
+        REDES.forEach(([k]) => { const x = f['red_' + k].value.trim(); if (x) misRedes[k] = x; });
+        if (!Object.keys(misRedes).length) return fallo('Escribe por lo menos una de tus redes sociales.', f.red_tiktok);
+      }
+      if (docs) {
+        if (!f.id_frente.files[0]) return fallo('Falta la foto de tu identificación (por el frente).', f.id_frente);
+        if (!f.comprobante.files[0]) return fallo('Falta tu comprobante de domicilio.', f.comprobante);
+      }
+      let datosAcuerdo = null;
+      if (acuerdo) {
+        if (f.nombre_legal.value.trim().length < 5) return fallo('Escribe tu nombre completo, como aparece en tu identificación.', f.nombre_legal);
+        if (!firma.firmo()) return fallo('Falta tu firma: dibújala en el recuadro.', document.getElementById('firma'));
+        if (!f.mayor_edad.checked) return fallo('Confirma que eres mayor de edad.', f.mayor_edad);
+        if (!f.acepta.checked) return fallo('Para continuar tienes que aceptar el acuerdo.', f.acepta);
+        datosAcuerdo = { nombre_legal: f.nombre_legal.value.trim(), firma: firma.imagen(), acepta: true, mayor_edad: true };
+      }
+      boton.disabled = true;
       try {
-        const { data, error: err } = await sb.functions.invoke('invitacion', { body: { token, email, password: pass } });
-        if (err) throw new Error('No se pudo crear la cuenta. Revisa tu internet e intenta de nuevo.');
-        if (!data || !data.ok) throw new Error((data && data.error) || 'No se pudo crear la cuenta.');
+        if (docs) {
+          boton.textContent = 'Preparando tus documentos…';
+          const listos = [];
+          for (const [clave, nombre] of [['id_frente', 'tu identificación (frente)'], ['id_reverso', 'tu identificación (atrás)'], ['comprobante', 'tu comprobante de domicilio']]) {
+            const blob = await prepararArchivo(f[clave].files[0], nombre);
+            if (blob) listos.push({ clave, blob });
+          }
+          boton.textContent = 'Subiendo tus documentos…';
+          const { data: prep, error: e1 } = await sb.functions.invoke('invitacion', { body: { accion: 'preparar', token, archivos: listos.map(a => ({ clave: a.clave, tipo: a.blob.type })) } });
+          if (e1) throw new Error('No se pudo conectar. Revisa tu internet e intenta de nuevo.');
+          if (!prep || !prep.ok) throw new Error((prep && prep.error) || 'No se pudieron subir tus documentos.');
+          for (const s of prep.subidas) {
+            const a = listos.find(x => x.clave === s.clave);
+            const { error: e2 } = await sb.storage.from('expedientes').uploadToSignedUrl(s.ruta, s.permiso, a.blob, { contentType: a.blob.type, upsert: true });
+            if (e2) throw new Error('No se pudo subir uno de tus documentos. Revisa tu internet e intenta de nuevo.');
+          }
+        }
+        boton.textContent = cuenta ? 'Creando tu cuenta…' : 'Guardando…';
+        const { data, error: err } = await sb.functions.invoke('invitacion', { body: { token, email, password: pass, acuerdo: datosAcuerdo, redes: misRedes } });
+        if (err) throw new Error('No se pudo terminar. Revisa tu internet e intenta de nuevo.');
+        if (!data || !data.ok) throw new Error((data && data.error) || 'No se pudo terminar el registro.');
         f.reset();
-        listo(email);
+        listo(v, email);
       } catch (ex) {
-        error.textContent = ex.message || 'No se pudo crear la cuenta.';
-        boton.disabled = false; boton.textContent = 'Crear mi cuenta';
+        error.textContent = ex.message || 'No se pudo terminar el registro.';
+        boton.disabled = false; boton.textContent = textoBoton;
       }
     };
   };
@@ -110,6 +256,7 @@
       const { data, error } = await sb.rpc('equipo_invitacion_ver', { p_token: token });
       if (error) throw error;
       if (!data || !data.valida) return aviso((data && data.motivo) || 'invalida');
+      if (data.ya_tiene_cuenta) document.title = 'Mi expediente · Outlet Prime';
       formulario(data);
     } catch (e) {
       caja.innerHTML = `<div class="listo"><div class="icono">📶</div><h1>No se pudo cargar</h1><p class="sub">Revisa tu internet y vuelve a abrir el enlace.</p></div>`;

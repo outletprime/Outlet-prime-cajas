@@ -267,6 +267,11 @@ body.host #vista { max-width: none; padding: calc(var(--sup) + 14px) 20px 24px; 
 .host-tarjeta[aria-pressed="true"] { border-color: var(--marca); box-shadow: 0 0 0 1px var(--marca); }
 .solicitud { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--superficie-2); outline: 2px solid var(--aviso); }
 .solicitud b, .solicitud small { display: block; overflow-wrap: anywhere; }
+.pt-casilla input { min-height: 0; }
+.exp-linea { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 14px; color: var(--texto-2); }
+.exp-linea .btn-arrep { margin: 0; }
+.acuerdo-visto { max-height: 42vh; overflow: auto; padding: 12px; border-radius: 12px; background: var(--superficie-2); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+.firma-img { display: block; width: 100%; max-width: 320px; border: 1px solid var(--borde); border-radius: 10px; background: #fff; }
 .host-datos { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 8px; align-items: end; }
 @media (max-width: 520px) { .host-datos { grid-template-columns: minmax(0, 1fr) 100px; } .host-datos button { grid-column: 1 / -1; } }
 
@@ -2902,16 +2907,34 @@ function conectarAvisos(raiz) {
 
 /* ---------- Equipo y niveles (solo dueñas) ---------- */
 async function htmlEquipo() {
-  let gente = [], historial = [], datosHost = [], inv = null;
+  let gente = [], historial = [], datosHost = [], inv = null, acuerdoTxt = null;
   try {
-    [gente, historial, datosHost, inv] = await Promise.all([
+    [gente, historial, datosHost, inv, acuerdoTxt] = await Promise.all([
       rpc('equipo_listar'),
       q(sb.from('bitacora').select('*').order('id', { ascending: false }).limit(30)),
-      q(sb.from('equipo').select('usuario_id, nombre_host, comision').eq('rol', 'presentadora')).catch(() => []),
+      q(sb.from('equipo').select('usuario_id, nombre_host, comision, redes').eq('rol', 'presentadora')).catch(() => []),
       rpc('equipo_invitaciones_ver').catch(() => null),
+      rpc('equipo_acuerdo_ver').catch(() => null),
     ]);
   } catch (e) { return `<div class="tarjeta"><p class="nota">${esc(traducirError(e))}</p></div>`; }
   const hostDe = Object.fromEntries(datosHost.map(h => [h.usuario_id, h]));
+  const DOCS = [['id_frente', 'Identificación (frente)'], ['id_reverso', 'Identificación (atrás)'], ['comprobante', 'Comprobante de domicilio']];
+  const htmlDocs = a => DOCS.filter(([k]) => a && a[k]).map(([k, t]) => `<button type="button" class="btn-arrep" data-doc="${esc(a[k])}">${t}</button>`).join('');
+  const NOMBRE_RED = { tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', otra: 'Otra' };
+  const htmlRedes = r => Object.keys(NOMBRE_RED).filter(k => r && r[k]).map(k => `<span><b>${NOMBRE_RED[k]}:</b> ${esc(r[k])}</span>`).join('');
+  const filaExpediente = g => {
+    if (!inv || !inv.titular || !g.rol || g.rol === 'duena') return '';
+    const x = (inv.expedientes || {})[g.usuario_id] || {};
+    const partes = [];
+    if (x.acuerdo) partes.push(`<span>✅ Acuerdo firmado el ${fechaHora(x.acuerdo.firmado_en)}</span><button type="button" class="btn-arrep" data-acuerdo="${x.acuerdo.id}">Ver acuerdo</button>`);
+    else partes.push('<span>⚠️ Sin acuerdo firmado.</span>');
+    if (x.acuerdo && g.rol === 'presentadora' && !x.acuerdo.con_imagen) partes.push('<span>⚠️ Falta la parte de uso de imagen.</span>');
+    if (g.rol === 'presentadora') partes.push(htmlRedes((hostDe[g.usuario_id] || {}).redes) || '<span>⚠️ Sin redes sociales registradas.</span>');
+    if (x.documentos) partes.push(htmlDocs(x.documentos.archivos));
+    else partes.push('<span>Sin documentos.</span>');
+    partes.push(`<button type="button" class="btn-arrep" data-pedir-exp="${g.usuario_id}" data-rol="${g.rol}" data-nombre="${esc((hostDe[g.usuario_id] || {}).nombre_host || '')}">${x.acuerdo || x.documentos ? 'Pedir de nuevo' : 'Pedir acuerdo y documentos'}</button>`);
+    return `<div class="exp-linea">${partes.join('')}</div>`;
+  };
   const filaHost = g => {
     if (g.rol !== 'presentadora') return '';
     const h = hostDe[g.usuario_id] || {};
@@ -2928,20 +2951,32 @@ async function htmlEquipo() {
     ? '<p class="nota">Solo la titular de la cuenta puede invitar personas y autorizar cuentas nuevas.</p>'
     : `${inv.por_autorizar.map(x => `<div class="solicitud">
           <div><b>🔑 ${esc(x.para)} creó su cuenta</b><small>${esc(x.email || '')} · nivel ${esc(x.nivel)}${x.nombre_host ? ' (' + esc(x.nombre_host) + ')' : ''} · ${fechaHora(x.usada_en)}</small></div>
+          ${x.expediente && htmlRedes(x.expediente.redes) ? `<div class="exp-linea">${htmlRedes(x.expediente.redes)}</div>` : ''}
+          ${x.expediente ? `<div class="exp-linea">Revisa antes de autorizar: ${htmlDocs(x.expediente.archivos)}${x.expediente.firmado_en ? `<button type="button" class="btn-arrep" data-acuerdo="${x.expediente.id}">Acuerdo firmado</button>` : ''}</div>` : ''}
           <div class="fila-botones"><button type="button" class="btn btn-marca" data-inv-autorizar="${x.id}" data-quien="${esc(x.para)}" data-nivel-inv="${esc(x.nivel)}">Autorizar</button>
-            <button type="button" class="btn btn-secundario" data-inv-rechazar="${x.id}" data-quien="${esc(x.para)}">Rechazar</button></div>
+            <button type="button" class="btn btn-secundario" data-inv-rechazar="${x.id}" data-quien="${esc(x.para)}" data-con-docs="${x.expediente ? '1' : ''}">Rechazar</button></div>
         </div>`).join('')}
       <form class="formulario" id="f-invitar">
         <h3 class="seccion" style="margin:0">Invitar a alguien</h3>
         <label>Para quién es<input name="para" maxlength="60" placeholder="Nombre de la persona" autocomplete="off" autocapitalize="words" required></label>
         <label>Nivel<select name="rol">${NIVELES_INV.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
         <label data-inv-host>Nombre con el que presenta <small>(opcional; puedes ponerlo después)</small><input name="nombre_host" maxlength="40" placeholder="Ej. Fernanda" autocomplete="off" autocapitalize="words"></label>
+        <label class="pt-casilla"><input type="checkbox" name="documentos" checked><span>Pedir identificación oficial y comprobante de domicilio</span></label>
+        <label class="pt-casilla"><input type="checkbox" name="acuerdo" checked><span>Pedir que firme el acuerdo: confidencialidad y cuidado de clientes<span data-inv-host>, uso de imagen y redes sociales</span></span></label>
         <button class="btn btn-secundario">Crear invitación</button>
         <p class="nota">Se crea un enlace personal que sirve <b>una sola vez</b> y vence en <b>48 horas</b>. La persona crea su cuenta con su correo y su contraseña, y a ti te llega un aviso para autorizarla. Mientras no autorices, no ve nada.</p>
       </form>
+      ${[['confidencialidad', 'Acuerdo de confidencialidad y cuidado de clientes (lo firma todo el personal)'], ['imagen', 'Uso de imagen y redes sociales (se agrega solo para las hosts)']]
+        .filter(([t]) => acuerdoTxt && acuerdoTxt[t]).map(([t, nombre]) => `<details class="plegable"><summary>${nombre}</summary>
+        <form class="formulario" data-acuerdo-form="${t}">
+          <label>Título<input name="titulo" maxlength="120" value="${esc(acuerdoTxt[t].titulo)}"></label>
+          <label>Texto<textarea name="texto" rows="14" maxlength="12000">${esc(acuerdoTxt[t].texto)}</textarea></label>
+          <button class="btn btn-secundario">Guardar texto</button>
+          <p class="nota">Versión ${acuerdoTxt[t].version}. Si lo cambias, aplica para quien firme de ahora en adelante; lo que ya se firmó conserva el texto con el que se firmó. Es un borrador: conviene que lo revise un abogado.</p>
+        </form></details>`).join('')}
       ${inv.pendientes.length ? `<h3 class="seccion" style="margin:0">Invitaciones sin usar</h3>
         <div class="lista-invitadas">${inv.pendientes.map(x => `<div class="miembro">
-          <div><b>${esc(x.para)}</b><small>${esc(x.nivel)} · vence ${fechaHora(x.vence_en)}</small></div>
+          <div><b>${esc(x.para)}</b><small>${x.ya_tiene_cuenta ? 'Ya tiene cuenta' : esc(x.nivel)}${x.pide_documentos ? ' · documentos' : ''}${x.pide_acuerdo ? ' · acuerdo' : ''} · vence ${fechaHora(x.vence_en)}</small></div>
           <button type="button" class="btn btn-secundario btn-mini" data-inv-cancelar="${x.id}" data-quien="${esc(x.para)}">Cancelar</button>
         </div>`).join('')}</div>` : ''}`;
   const opciones = r => [['duena', 'Dueña'], ['supervisor', 'Supervisor · ver y ligar DMs'], ['operacion', 'Operación'], ['live', 'Operación live · acomodo'], ['presentadora', 'Host · su live y sus resultados'], ['resurtido', 'Resurtido · solo reponer racks'], ['', 'Sin acceso']]
@@ -2972,6 +3007,7 @@ async function htmlEquipo() {
           <div><b>${esc(g.email)}</b><small>${g.ultimo_ingreso ? 'Último ingreso ' + fechaHora(g.ultimo_ingreso) : 'Nunca ha entrado'}</small></div>
           <select data-nivel="${g.usuario_id}" aria-label="Nivel de ${esc(g.email)}">${opciones(g.rol)}</select>
           ${filaHost(g)}
+          ${filaExpediente(g)}
         </div>`).join('')}</div>
       <p class="nota"><b>Hosts:</b> escribe el nombre con el que presenta (el mismo que sale en las notas de cobro) para que sus lives queden a su cuenta. La comisión es opcional: si la dejas vacía, la host no ve ninguna comisión.</p>
       <div class="fila-botones"><button type="button" class="btn btn-secundario" id="ver-resultados-hosts">Ver resultados de las hosts</button></div>
@@ -2998,49 +3034,115 @@ function conectarEquipo(raiz) {
   const vr = $('#ver-resultados-hosts', raiz);
   if (vr) vr.onclick = () => irA('resultados');
   // Invitaciones (solo la titular las ve)
+  // Muestra el enlace de un solo uso recién creado, para compartirlo o copiarlo (no se vuelve a mostrar)
+  const mostrarEnlace = async (r, expediente) => {
+    const url = new URL('unirse.html', location.href);
+    url.search = ''; url.hash = r.token;
+    const texto = expediente
+      ? `Hola ${r.para}, Outlet Prime te pide completar tu expediente. Este enlace es personal, sirve una sola vez y vence en 48 horas:\n${url.href}`
+      : `Hola ${r.para}, este es tu enlace para crear tu cuenta en el sistema de Outlet Prime. Es personal, sirve una sola vez y vence en 48 horas:\n${url.href}`;
+    await modal({
+      titulo: expediente ? 'Enlace listo' : 'Invitación lista',
+      html: `<div class="formulario"><p>Mándale este enlace a <b>${esc(r.para)}</b>${expediente ? '' : ` (nivel ${esc(r.nivel)})`}. Sirve una sola vez y vence el ${fechaHora(r.vence_en)}</p>
+        <input readonly id="inv-url" value="${esc(url.href)}" aria-label="Enlace">
+        <div class="fila-botones">${navigator.share ? '<button type="button" class="btn btn-marca" id="inv-compartir">Compartir</button>' : ''}<button type="button" class="btn btn-secundario" id="inv-copiar">Copiar enlace</button></div>
+        <p class="nota">Mándalo ahora: por seguridad no se vuelve a mostrar. Si se pierde, cancélalo y crea otro.</p></div>`,
+      alAbrir: el => {
+        const campo = $('#inv-url', el), c = $('#inv-compartir', el), k = $('#inv-copiar', el);
+        campo.onfocus = () => campo.select();
+        if (c) c.onclick = () => navigator.share({ text: texto }).catch(() => {});
+        k.onclick = async () => {
+          try { await navigator.clipboard.writeText(url.href); toast('Enlace copiado'); }
+          catch (err) { campo.focus(); campo.select(); toast('Mantén presionado el enlace para copiarlo.', 'error'); }
+        };
+      },
+      botones: [{ texto: 'Listo', valor: true }],
+    });
+  };
+  // Quita del almacén privado los documentos de una invitación (al cancelarla o rechazarla)
+  const borrarDocumentos = async id => {
+    try {
+      const { data } = await sb.storage.from('expedientes').list(id, { limit: 20 });
+      if (data && data.length) await sb.storage.from('expedientes').remove(data.map(f => `${id}/${f.name}`));
+    } catch (e) { console.error(e); }
+  };
   const fi = $('#f-invitar', raiz);
   if (fi) {
-    const campoHost = $('[data-inv-host]', fi);
-    const verHost = () => { campoHost.hidden = fi.rol.value !== 'presentadora'; };
+    const verHost = () => { $$('[data-inv-host]', fi).forEach(c => { c.hidden = fi.rol.value !== 'presentadora'; }); };
     fi.rol.onchange = verHost; verHost();
     fi.onsubmit = async e => {
       e.preventDefault();
       if (!fi.para.value.trim()) { toast('Escribe para quién es la invitación.', 'error'); return; }
-      const r = await accion(() => rpc('equipo_invitar', { p_rol: fi.rol.value, p_para: fi.para.value, p_nombre_host: fi.rol.value === 'presentadora' ? fi.nombre_host.value : null }));
+      const host = fi.rol.value === 'presentadora';
+      const r = await accion(() => rpc('equipo_invitar', { p_rol: fi.rol.value, p_para: fi.para.value, p_nombre_host: host ? fi.nombre_host.value : null,
+        p_documentos: fi.documentos.checked, p_acuerdo: fi.acuerdo.checked }));
       if (!r || !r.token) return;
-      const url = new URL('unirse.html', location.href);
-      url.search = ''; url.hash = r.token;
-      const texto = `Hola ${r.para}, este es tu enlace para crear tu cuenta en el sistema de Outlet Prime. Es personal, sirve una sola vez y vence en 48 horas:\n${url.href}`;
-      await modal({
-        titulo: 'Invitación lista',
-        html: `<div class="formulario"><p>Mándale este enlace a <b>${esc(r.para)}</b> (nivel ${esc(r.nivel)}). Sirve una sola vez y vence el ${fechaHora(r.vence_en)}</p>
-          <input readonly id="inv-url" value="${esc(url.href)}" aria-label="Enlace de invitación">
-          <div class="fila-botones">${navigator.share ? '<button type="button" class="btn btn-marca" id="inv-compartir">Compartir</button>' : ''}<button type="button" class="btn btn-secundario" id="inv-copiar">Copiar enlace</button></div>
-          <p class="nota">Mándalo ahora: por seguridad no se vuelve a mostrar. Si se pierde, cancela la invitación y crea otra.</p></div>`,
-        alAbrir: el => {
-          const campo = $('#inv-url', el), c = $('#inv-compartir', el), k = $('#inv-copiar', el);
-          campo.onfocus = () => campo.select();
-          if (c) c.onclick = () => navigator.share({ text: texto }).catch(() => {});
-          k.onclick = async () => {
-            try { await navigator.clipboard.writeText(url.href); toast('Enlace copiado'); }
-            catch (err) { campo.focus(); campo.select(); toast('Mantén presionado el enlace para copiarlo.', 'error'); }
-          };
-        },
-        botones: [{ texto: 'Listo', valor: true }],
-      });
+      await mostrarEnlace(r, false);
       pintar();
     };
   }
+  $$('[data-acuerdo-form]', raiz).forEach(fa => fa.onsubmit = async e => {
+    e.preventDefault();
+    if (await accion(() => rpc('equipo_acuerdo_guardar', { p_tipo: fa.dataset.acuerdoForm, p_titulo: fa.titulo.value, p_texto: fa.texto.value }), v => `Texto guardado (versión ${v})`)) pintar();
+  });
+  // Abrir un documento del expediente: enlace temporal de 5 minutos, solo para la titular
+  $$('[data-doc]', raiz).forEach(b => b.onclick = async () => {
+    const w = window.open('', '_blank');
+    const { data, error } = await sb.storage.from('expedientes').createSignedUrl(b.dataset.doc, 300);
+    if (error || !data || !data.signedUrl) { if (w) w.close(); toast('No se pudo abrir el documento.', 'error'); return; }
+    if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+  });
+  $$('[data-acuerdo]', raiz).forEach(b => b.onclick = async () => {
+    const a = await accion(() => rpc('equipo_expediente_acuerdo', { p_id: b.dataset.acuerdo }));
+    if (!a || !a.texto) { if (a) toast('No se encontró el acuerdo firmado.', 'error'); return; }
+    const pie = `${esc(a.nombre_legal || '')}<br><small>${esc(a.email || '')} · firmó el ${fechaHora(a.firmado_en)} · versión ${a.version}</small>`;
+    const que = await modal({
+      titulo: 'Acuerdo firmado',
+      html: `<div class="formulario"><div class="acuerdo-visto"><b>${esc(a.titulo || '')}</b>\n\n${esc(a.texto)}</div>
+        <p><b>${pie}</b></p><img class="firma-img" src="${esc(a.firma || '')}" alt="Firma">
+        <p class="nota">Huella del documento: ${esc(String(a.huella || '').slice(0, 24))}…</p></div>`,
+      botones: [{ texto: 'Imprimir', valor: 'imprimir', clase: 'btn-secundario' }, { texto: 'Cerrar', valor: true }],
+    });
+    if (que !== 'imprimir') return;
+    const w = window.open('', '_blank');
+    if (!w) { toast('El navegador no dejó abrir la hoja para imprimir.', 'error'); return; }
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(a.titulo || 'Acuerdo')}</title>
+      <style>body{font:14px/1.5 -apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#111}h1{font-size:19px}p.t{white-space:pre-wrap}img{max-width:300px;border-bottom:1px solid #111}small{color:#555}</style></head>
+      <body><h1>${esc(a.titulo || '')}</h1><p class="t">${esc(a.texto)}</p><p><img src="${esc(a.firma || '')}" alt="Firma"></p>
+      <p><b>${esc(a.nombre_legal || '')}</b><br><small>${esc(a.email || '')}<br>Firmado por medios electrónicos el ${new Date(a.firmado_en).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' })} · versión ${a.version}<br>Huella: ${esc(a.huella || '')}</small></p></body></html>`);
+    w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch (err) { /* la persona puede imprimir desde el menú */ } }, 400);
+  });
+  $$('[data-pedir-exp]', raiz).forEach(b => b.onclick = async () => {
+    const host = b.dataset.rol === 'presentadora';
+    const pedido = await modal({
+      titulo: 'Pedir acuerdo y documentos',
+      html: `<div class="formulario"><label>Nombre de la persona<input id="pe-nombre" maxlength="60" value="${esc(b.dataset.nombre)}" autocapitalize="words" autocomplete="off"></label>
+        <label class="pt-casilla"><input type="checkbox" id="pe-docs" checked><span>Identificación oficial y comprobante de domicilio</span></label>
+        <label class="pt-casilla"><input type="checkbox" id="pe-acuerdo" checked><span>Firma del acuerdo: confidencialidad y cuidado de clientes${host ? ', uso de imagen y redes sociales' : ''}</span></label>
+        <p class="nota">Se crea un enlace personal de un solo uso (48 horas). Como ya tiene cuenta, solo sube sus documentos y firma${host ? ' (y escribe sus redes sociales)' : ''}; te llega un aviso cuando termine.</p></div>`,
+      botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Crear enlace', valor: el => {
+        const d = $('#pe-docs', el).checked, a = $('#pe-acuerdo', el).checked;
+        if (!d && !a) { toast('Elige qué le vas a pedir.', 'error'); return undefined; }
+        return { d, a, nombre: $('#pe-nombre', el).value.trim() };
+      } }],
+    });
+    if (!pedido) return;
+    const r = await accion(() => rpc('equipo_pedir_expediente', { p_usuario: b.dataset.pedirExp, p_documentos: pedido.d, p_acuerdo: pedido.a, p_para: pedido.nombre || null }));
+    if (!r || !r.token) return;
+    await mostrarEnlace(r, true);
+    pintar();
+  });
   $$('[data-inv-autorizar]', raiz).forEach(b => b.onclick = async () => {
     if (await accion(() => rpc('equipo_invitacion_resolver', { p_id: b.dataset.invAutorizar, p_autorizar: true }), `${b.dataset.quien} ya puede entrar como ${b.dataset.nivelInv}`)) { D.hostsEn = 0; pintar(); }
   });
   $$('[data-inv-rechazar]', raiz).forEach(b => b.onclick = async () => {
-    if (!(await confirmar('¿Rechazar esta cuenta?', `<p>La cuenta de <b>${esc(b.dataset.quien)}</b> se queda sin acceso: no podrá ver nada.</p>`, 'Rechazar', true))) return;
-    if (await accion(() => rpc('equipo_invitacion_resolver', { p_id: b.dataset.invRechazar, p_autorizar: false }), 'Cuenta rechazada')) pintar();
+    if (!(await confirmar('¿Rechazar esta cuenta?', `<p>La cuenta de <b>${esc(b.dataset.quien)}</b> se queda sin acceso: no podrá ver nada.</p>${b.dataset.conDocs ? '<p>Su firma y los documentos que subió <b>se borran</b> y no se pueden recuperar.</p>' : ''}`, 'Rechazar', true))) return;
+    if (await accion(async () => { await rpc('equipo_invitacion_resolver', { p_id: b.dataset.invRechazar, p_autorizar: false }); await borrarDocumentos(b.dataset.invRechazar); return true; }, 'Cuenta rechazada')) pintar();
   });
   $$('[data-inv-cancelar]', raiz).forEach(b => b.onclick = async () => {
     if (!(await confirmar('¿Cancelar la invitación?', `<p>El enlace que le mandaste a <b>${esc(b.dataset.quien)}</b> dejará de funcionar.</p>`, 'Cancelar invitación', true))) return;
-    if (await accion(() => rpc('equipo_invitacion_cancelar', { p_id: b.dataset.invCancelar }), 'Invitación cancelada')) pintar();
+    if (await accion(async () => { await rpc('equipo_invitacion_cancelar', { p_id: b.dataset.invCancelar }); await borrarDocumentos(b.dataset.invCancelar); return true; }, 'Invitación cancelada')) pintar();
   });
 }
 
