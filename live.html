@@ -265,6 +265,8 @@ body.host #vista { max-width: none; padding: calc(var(--sup) + 14px) 20px 24px; 
 .host-tarjeta { display: grid; gap: 2px; width: 100%; text-align: left; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--borde); background: var(--superficie); color: var(--texto); font: inherit; cursor: pointer; }
 .host-tarjeta span { color: var(--texto-2); font-size: 14px; }
 .host-tarjeta[aria-pressed="true"] { border-color: var(--marca); box-shadow: 0 0 0 1px var(--marca); }
+.solicitud { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--superficie-2); outline: 2px solid var(--aviso); }
+.solicitud b, .solicitud small { display: block; overflow-wrap: anywhere; }
 .host-datos { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 8px; align-items: end; }
 @media (max-width: 520px) { .host-datos { grid-template-columns: minmax(0, 1fr) 100px; } .host-datos button { grid-column: 1 / -1; } }
 
@@ -2900,12 +2902,13 @@ function conectarAvisos(raiz) {
 
 /* ---------- Equipo y niveles (solo dueñas) ---------- */
 async function htmlEquipo() {
-  let gente = [], historial = [], datosHost = [];
+  let gente = [], historial = [], datosHost = [], inv = null;
   try {
-    [gente, historial, datosHost] = await Promise.all([
+    [gente, historial, datosHost, inv] = await Promise.all([
       rpc('equipo_listar'),
       q(sb.from('bitacora').select('*').order('id', { ascending: false }).limit(30)),
       q(sb.from('equipo').select('usuario_id, nombre_host, comision').eq('rol', 'presentadora')).catch(() => []),
+      rpc('equipo_invitaciones_ver').catch(() => null),
     ]);
   } catch (e) { return `<div class="tarjeta"><p class="nota">${esc(traducirError(e))}</p></div>`; }
   const hostDe = Object.fromEntries(datosHost.map(h => [h.usuario_id, h]));
@@ -2919,6 +2922,28 @@ async function htmlEquipo() {
       </form>`;
   };
   const pendientes = gente.filter(g => !g.rol).length;
+  // Invitaciones: la persona crea su cuenta con un enlace de un solo uso y la titular la autoriza
+  const NIVELES_INV = [['presentadora', 'Host'], ['operacion', 'Operación'], ['live', 'Operación live · acomodo'], ['supervisor', 'Supervisor'], ['resurtido', 'Resurtido']];
+  const htmlInv = !inv ? '' : !inv.titular
+    ? '<p class="nota">Solo la titular de la cuenta puede invitar personas y autorizar cuentas nuevas.</p>'
+    : `${inv.por_autorizar.map(x => `<div class="solicitud">
+          <div><b>🔑 ${esc(x.para)} creó su cuenta</b><small>${esc(x.email || '')} · nivel ${esc(x.nivel)}${x.nombre_host ? ' (' + esc(x.nombre_host) + ')' : ''} · ${fechaHora(x.usada_en)}</small></div>
+          <div class="fila-botones"><button type="button" class="btn btn-marca" data-inv-autorizar="${x.id}" data-quien="${esc(x.para)}" data-nivel-inv="${esc(x.nivel)}">Autorizar</button>
+            <button type="button" class="btn btn-secundario" data-inv-rechazar="${x.id}" data-quien="${esc(x.para)}">Rechazar</button></div>
+        </div>`).join('')}
+      <form class="formulario" id="f-invitar">
+        <h3 class="seccion" style="margin:0">Invitar a alguien</h3>
+        <label>Para quién es<input name="para" maxlength="60" placeholder="Nombre de la persona" autocomplete="off" autocapitalize="words" required></label>
+        <label>Nivel<select name="rol">${NIVELES_INV.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
+        <label data-inv-host>Nombre con el que presenta <small>(opcional; puedes ponerlo después)</small><input name="nombre_host" maxlength="40" placeholder="Ej. Fernanda" autocomplete="off" autocapitalize="words"></label>
+        <button class="btn btn-secundario">Crear invitación</button>
+        <p class="nota">Se crea un enlace personal que sirve <b>una sola vez</b> y vence en <b>48 horas</b>. La persona crea su cuenta con su correo y su contraseña, y a ti te llega un aviso para autorizarla. Mientras no autorices, no ve nada.</p>
+      </form>
+      ${inv.pendientes.length ? `<h3 class="seccion" style="margin:0">Invitaciones sin usar</h3>
+        <div class="lista-invitadas">${inv.pendientes.map(x => `<div class="miembro">
+          <div><b>${esc(x.para)}</b><small>${esc(x.nivel)} · vence ${fechaHora(x.vence_en)}</small></div>
+          <button type="button" class="btn btn-secundario btn-mini" data-inv-cancelar="${x.id}" data-quien="${esc(x.para)}">Cancelar</button>
+        </div>`).join('')}</div>` : ''}`;
   const opciones = r => [['duena', 'Dueña'], ['supervisor', 'Supervisor · ver y ligar DMs'], ['operacion', 'Operación'], ['live', 'Operación live · acomodo'], ['presentadora', 'Host · su live y sus resultados'], ['resurtido', 'Resurtido · solo reponer racks'], ['', 'Sin acceso']]
     .map(([v, t]) => `<option value="${v}" ${(r || '') === v ? 'selected' : ''}>${t}</option>`).join('');
   const DESC = {
@@ -2926,6 +2951,8 @@ async function htmlEquipo() {
     'pago incompleto': d => `${d.folio} · pagó ${dinero(d.monto_pagado)} de ${dinero(d.total)}`,
     'nivel asignado': d => `${d.email}: ${NIVELES[d.antes] || 'sin acceso'} → ${NIVELES[d.despues] || 'sin acceso'}`,
     'acceso quitado': d => `${d.email} (era ${NIVELES[d.antes] || d.antes})`,
+    'invitación creada': d => `${d.para} · ${d.nivel}`,
+    'cuenta rechazada': d => `${d.para}${d.email ? ' (' + d.email + ')' : ''}`,
   };
   const describir = h => {
     const d = h.detalle || {};
@@ -2937,7 +2964,9 @@ async function htmlEquipo() {
   return `<div class="tarjeta" id="equipo">
       <h3 class="seccion" style="margin:0">Equipo y niveles de acceso</h3>
       <p class="nota"><b>Dueña:</b> todo. <b>Supervisor:</b> solo ve y recibe avisos. <b>Operación:</b> opera el live y mueve prendas; no registra pagos, no cambia ajustes ni invita mayoristas, y no borra. <b>Host:</b> solo ve su live (comentarios, prendas pedidas y a quién pedirle DM) y sus resultados; no ve teléfonos, domicilios, pagos ni a otras hosts. <b>Resurtido:</b> solo ve cuántas prendas pagadas hay que reponer en la sala; no ve clientas, pagos ni el live.</p>
-      ${pendientes ? `<div class="banner banner-aviso">${IC.alerta}<span>${pendientes} ${pendientes === 1 ? 'persona no tiene' : 'personas no tienen'} nivel todavía: no ven nada hasta que se lo asignes.</span></div>` : ''}
+      ${htmlInv}
+      ${pendientes && !(inv && inv.titular && inv.por_autorizar.length >= pendientes) ? `<div class="banner banner-aviso">${IC.alerta}<span>${pendientes} ${pendientes === 1 ? 'persona no tiene' : 'personas no tienen'} nivel todavía: no ven nada hasta que se lo asignes.</span></div>` : ''}
+      <h3 class="seccion" style="margin:0">Personas</h3>
       <div class="lista-invitadas">${gente.map(g => `
         <div class="miembro${g.rol ? '' : ' pendiente'}">
           <div><b>${esc(g.email)}</b><small>${g.ultimo_ingreso ? 'Último ingreso ' + fechaHora(g.ultimo_ingreso) : 'Nunca ha entrado'}</small></div>
@@ -2946,7 +2975,7 @@ async function htmlEquipo() {
         </div>`).join('')}</div>
       <p class="nota"><b>Hosts:</b> escribe el nombre con el que presenta (el mismo que sale en las notas de cobro) para que sus lives queden a su cuenta. La comisión es opcional: si la dejas vacía, la host no ve ninguna comisión.</p>
       <div class="fila-botones"><button type="button" class="btn btn-secundario" id="ver-resultados-hosts">Ver resultados de las hosts</button></div>
-      <p class="nota">Para agregar a alguien: en Supabase entra a <b>Authentication → Users → Add user</b> y marca <b>Auto Confirm User</b>. Aparecerá aquí como "Sin acceso" para que le asignes nivel.</p>
+      <p class="nota">${inv && inv.titular ? 'Para agregar a alguien usa <b>Invitar a alguien</b> (arriba): la persona crea su cuenta sola y tú la autorizas.' : 'Las cuentas nuevas las invita y las autoriza la titular de la cuenta.'}</p>
       <details class="plegable"><summary>Historial de cambios</summary>
         ${historial.length ? `<div class="lista-simple">${historial.map(h => `<div><b>${esc(h.accion)}</b> · ${esc(describir(h))}<br><small>${esc(h.usuario || 'sistema')} · ${fechaHora(h.creado_en)}</small></div>`).join('')}</div>` : '<p class="nota">Todavía no hay cambios registrados.</p>'}
       </details>
@@ -2968,6 +2997,51 @@ function conectarEquipo(raiz) {
   });
   const vr = $('#ver-resultados-hosts', raiz);
   if (vr) vr.onclick = () => irA('resultados');
+  // Invitaciones (solo la titular las ve)
+  const fi = $('#f-invitar', raiz);
+  if (fi) {
+    const campoHost = $('[data-inv-host]', fi);
+    const verHost = () => { campoHost.hidden = fi.rol.value !== 'presentadora'; };
+    fi.rol.onchange = verHost; verHost();
+    fi.onsubmit = async e => {
+      e.preventDefault();
+      if (!fi.para.value.trim()) { toast('Escribe para quién es la invitación.', 'error'); return; }
+      const r = await accion(() => rpc('equipo_invitar', { p_rol: fi.rol.value, p_para: fi.para.value, p_nombre_host: fi.rol.value === 'presentadora' ? fi.nombre_host.value : null }));
+      if (!r || !r.token) return;
+      const url = new URL('unirse.html', location.href);
+      url.search = ''; url.hash = r.token;
+      const texto = `Hola ${r.para}, este es tu enlace para crear tu cuenta en el sistema de Outlet Prime. Es personal, sirve una sola vez y vence en 48 horas:\n${url.href}`;
+      await modal({
+        titulo: 'Invitación lista',
+        html: `<div class="formulario"><p>Mándale este enlace a <b>${esc(r.para)}</b> (nivel ${esc(r.nivel)}). Sirve una sola vez y vence el ${fechaHora(r.vence_en)}</p>
+          <input readonly id="inv-url" value="${esc(url.href)}" aria-label="Enlace de invitación">
+          <div class="fila-botones">${navigator.share ? '<button type="button" class="btn btn-marca" id="inv-compartir">Compartir</button>' : ''}<button type="button" class="btn btn-secundario" id="inv-copiar">Copiar enlace</button></div>
+          <p class="nota">Mándalo ahora: por seguridad no se vuelve a mostrar. Si se pierde, cancela la invitación y crea otra.</p></div>`,
+        alAbrir: el => {
+          const campo = $('#inv-url', el), c = $('#inv-compartir', el), k = $('#inv-copiar', el);
+          campo.onfocus = () => campo.select();
+          if (c) c.onclick = () => navigator.share({ text: texto }).catch(() => {});
+          k.onclick = async () => {
+            try { await navigator.clipboard.writeText(url.href); toast('Enlace copiado'); }
+            catch (err) { campo.focus(); campo.select(); toast('Mantén presionado el enlace para copiarlo.', 'error'); }
+          };
+        },
+        botones: [{ texto: 'Listo', valor: true }],
+      });
+      pintar();
+    };
+  }
+  $$('[data-inv-autorizar]', raiz).forEach(b => b.onclick = async () => {
+    if (await accion(() => rpc('equipo_invitacion_resolver', { p_id: b.dataset.invAutorizar, p_autorizar: true }), `${b.dataset.quien} ya puede entrar como ${b.dataset.nivelInv}`)) { D.hostsEn = 0; pintar(); }
+  });
+  $$('[data-inv-rechazar]', raiz).forEach(b => b.onclick = async () => {
+    if (!(await confirmar('¿Rechazar esta cuenta?', `<p>La cuenta de <b>${esc(b.dataset.quien)}</b> se queda sin acceso: no podrá ver nada.</p>`, 'Rechazar', true))) return;
+    if (await accion(() => rpc('equipo_invitacion_resolver', { p_id: b.dataset.invRechazar, p_autorizar: false }), 'Cuenta rechazada')) pintar();
+  });
+  $$('[data-inv-cancelar]', raiz).forEach(b => b.onclick = async () => {
+    if (!(await confirmar('¿Cancelar la invitación?', `<p>El enlace que le mandaste a <b>${esc(b.dataset.quien)}</b> dejará de funcionar.</p>`, 'Cancelar invitación', true))) return;
+    if (await accion(() => rpc('equipo_invitacion_cancelar', { p_id: b.dataset.invCancelar }), 'Invitación cancelada')) pintar();
+  });
 }
 
 async function vistaAjustes() {
@@ -3424,7 +3498,7 @@ function pantallaSinAcceso() {
   $('#app').innerHTML = `<div class="login-fondo"><div class="login">
     <img src="icons/logo-oscuro.png" alt="Outlet Prime">
     <h1>Tu cuenta todavía no tiene acceso</h1>
-    <p style="color:#bdbdbd;text-align:center">${esc(usuario.email)}<br>Pídele a una dueña que te asigne un nivel en <b>Panel → Ajustes → Equipo</b>.</p>
+    <p style="color:#bdbdbd;text-align:center">${esc(usuario.email)}<br>Falta que autoricen tu cuenta. En cuanto te confirmen, toca <b>Volver a revisar</b>.</p>
     <button class="btn btn-marca btn-grande" onclick="location.reload()">Volver a revisar</button>
     <button class="btn btn-secundario" id="salir-sa">Cerrar sesión</button>
   </div></div>`;
