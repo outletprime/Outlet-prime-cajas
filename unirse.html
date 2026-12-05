@@ -48,6 +48,16 @@
   .cal-resumen { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: #fafaf9; border: 1.5px solid var(--borde); font-size: 14.5px; }
   .cal-resumen b { display: inline-block; min-width: 86px; }
   .cal-aviso { min-height: 1.3em; margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--marca); }
+  /* Registro por páginas: barra de avance y botones Atrás / Siguiente */
+  [hidden] { display: none !important; }
+  .avance { display: flex; gap: 6px; margin: 2px 0 8px; }
+  .avance i { flex: 1; height: 6px; border-radius: 3px; background: #e4e2dd; }
+  .avance i.hecho { background: var(--marca); }
+  .avance-txt { margin: 0 0 2px; font-size: 14px; font-weight: 600; color: var(--suave); text-align: center; }
+  .parte h2 { border-top: 0; padding-top: 0; margin-top: 16px; outline: none; }
+  .nav { display: flex; gap: 10px; margin-top: 12px; }
+  .nav .principal { flex: 1; margin-top: 0; }
+  .atras { flex: 0 0 32%; padding: 16px 8px; font: inherit; font-weight: 700; color: var(--texto); background: #fff; border: 1.5px solid var(--borde); border-radius: 14px; cursor: pointer; }
   .casilla { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-weight: 400; }
   .casilla input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--marca); }
   button.principal, .boton { display: block; width: 100%; padding: 16px; margin-top: 10px; font: inherit; font-weight: 700; color: #fff; background: var(--marca); border: 0; border-radius: 14px; cursor: pointer; text-align: center; text-decoration: none; }
@@ -178,32 +188,27 @@
     const bloqueTxt = h => ap(h) === ap(h + DURA) ? `${h12(h)}–${h12(h + DURA)} ${ap(h)}` : `${h12(h)} ${ap(h)}–${h12(h + DURA)} ${ap(h + DURA)}`;
     const elegidos = {};   // { lun: [11, 17], ... } hora en que empieza cada transmisión
     DIAS.forEach(([k]) => { elegidos[k] = ((v.disponibilidad || {})[k] || []).filter(h => H && h >= H.desde && h <= H.hasta).sort((a, b) => a - b); });
-    let n = 0;
-    const paso = t => (cuenta + docs + !!acuerdo + redes + horarios > 1 ? `<h2><span>${++n}</span>${t}</h2>` : `<h2>${t}</h2>`);
-    caja.innerHTML = `
-      <h1>Hola, ${esc(v.para)} 👋</h1>
-      <p class="sub">${cuenta ? 'Te invitaron al sistema de Outlet Prime. Crea tu cuenta; solo toma unos minutos.' : 'Outlet Prime te pide completar tu expediente. Solo toma unos minutos.'}</p>
-      ${cuenta ? `<p class="nivel">Tu nivel será: <b>${esc(v.nivel)}</b></p>` : ''}
-      <form id="f" novalidate>
-        ${cuenta ? `${paso('Tu cuenta')}
+    // El registro va por páginas: una por cada parte que se le pide a la persona
+    const PARTES = [];
+    if (cuenta) PARTES.push({ id: 'cuenta', titulo: 'Tu cuenta', html: `
           <label>Tu correo<input name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" required></label>
           <label>Crea tu contraseña <small>(mínimo 8 letras o números)</small><input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
-          <label>Repite tu contraseña<input name="password2" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>` : ''}
-        ${redes ? `${paso('Tus redes sociales')}
+          <label>Repite tu contraseña<input name="password2" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>` });
+    if (redes) PARTES.push({ id: 'redes', titulo: 'Tus redes sociales', html: `
           <p class="ayuda">Escribe tu usuario o pega el enlace de las redes donde transmites. Llena las que tengas (por lo menos una). <b>Nunca te pediremos tu contraseña.</b></p>
-          ${REDES.map(([k, nombre, pista]) => `<label>${nombre}<input name="red_${k}" type="text" maxlength="200" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="${pista}" value="${esc(tengo[k] || '')}"></label>`).join('')}` : ''}
-        ${horarios ? `${paso('Tus horarios para transmitir')}
+          ${REDES.map(([k, nombre, pista]) => `<label>${nombre}<input name="red_${k}" type="text" maxlength="200" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="${pista}" value="${esc(tengo[k] || '')}"></label>`).join('')}` });
+    if (horarios) PARTES.push({ id: 'horarios', titulo: 'Tus horarios para transmitir', html: `
           <p class="ayuda">Toca en el calendario la <b>hora en que quieres empezar</b>. Cada transmisión dura <b>${DURA} horas</b> y después hay <b>${H.descanso} hora</b> libre antes de la siguiente. Marca todos los días y horas en que podrías transmitir. Para quitar una, tócala otra vez.</p>
           <div class="cal" id="cal" role="group" aria-label="Calendario de la semana"></div>
           <div class="cal-leyenda"><span><i style="background:var(--marca)"></i>Tu transmisión</span><span><i style="background:repeating-linear-gradient(135deg,#f1efeb 0 4px,#d9d6cf 4px 8px)"></i>Hora libre</span></div>
           <p class="cal-aviso" id="cal-aviso" role="status"></p>
-          <div class="cal-resumen" id="cal-resumen"></div>` : ''}
-        ${docs ? `${paso('Tus documentos')}
+          <div class="cal-resumen" id="cal-resumen"></div>` });
+    if (docs) PARTES.push({ id: 'documentos', titulo: 'Tus documentos', html: `
           <p class="ayuda">Sube una foto clara (que se lea todo) o un PDF. Se guardan de forma privada: solo la titular de Outlet Prime puede verlos.</p>
           <label>Identificación oficial, por el frente <small>(INE o pasaporte)</small><input name="id_frente" type="file" accept="image/*,application/pdf" required></label>
           <label>Identificación oficial, por atrás <small>(si es INE)</small><input name="id_reverso" type="file" accept="image/*,application/pdf"></label>
-          <label>Comprobante de domicilio <small>(luz, agua, teléfono o banco; de los últimos 3 meses)</small><input name="comprobante" type="file" accept="image/*,application/pdf" required></label>` : ''}
-        ${acuerdo ? `${paso('Acuerdo')}
+          <label>Comprobante de domicilio <small>(luz, agua, teléfono o banco; de los últimos 3 meses)</small><input name="comprobante" type="file" accept="image/*,application/pdf" required></label>` });
+    if (acuerdo) PARTES.push({ id: 'acuerdo', titulo: 'Acuerdo', html: `
           <p class="ayuda">Léelo completo. Si tienes dudas, pregúntale a quien te invitó antes de firmar.</p>
           <div class="acuerdo" tabindex="0"><b>${esc(acuerdo.titulo)}</b>${esc(acuerdo.texto)}</div>
           <label>Tu nombre completo <small>(como aparece en tu identificación)</small><input name="nombre_legal" type="text" autocomplete="name" autocapitalize="words" maxlength="120" required></label>
@@ -211,13 +216,41 @@
           <div class="firma-caja"><canvas id="firma" aria-label="Espacio para firmar"></canvas><div class="linea"></div><div class="pista" id="pista">Firma aquí</div></div>
           <button type="button" class="enlace" id="borrar-firma">Borrar y volver a firmar</button>
           <label class="casilla" style="margin-top:10px"><input type="checkbox" name="mayor_edad"><span>Soy mayor de edad.</span></label>
-          <label class="casilla"><input type="checkbox" name="acepta"><span>Leí el acuerdo y lo <b>acepto</b>.</span></label>` : ''}
-        <button class="principal" id="enviar">${cuenta ? 'Crear mi cuenta' : 'Enviar'}</button>
+          <label class="casilla"><input type="checkbox" name="acepta"><span>Leí el acuerdo y lo <b>acepto</b>.</span></label>` });
+    const varias = PARTES.length > 1, ULT = PARTES.length - 1;
+    const textoFinal = cuenta ? 'Crear mi cuenta' : 'Enviar';
+    caja.innerHTML = `
+      <div id="bienvenida">
+        <h1>Hola, ${esc(v.para)} 👋</h1>
+        <p class="sub">${cuenta ? 'Te invitaron al sistema de Outlet Prime. Crea tu cuenta; solo toma unos minutos.' : 'Outlet Prime te pide completar tu expediente. Solo toma unos minutos.'}</p>
+        ${cuenta ? `<p class="nivel">Tu nivel será: <b>${esc(v.nivel)}</b></p>` : ''}
+      </div>
+      ${varias ? `<p class="avance-txt" id="avance-txt"></p><div class="avance" id="avance" aria-hidden="true">${PARTES.map(() => '<i></i>').join('')}</div>` : ''}
+      <form id="f" novalidate>
+        ${PARTES.map((p, i) => `<section class="parte" data-parte="${p.id}" ${i ? 'hidden' : ''}><h2 tabindex="-1">${varias ? `<span>${i + 1}</span>` : ''}${p.titulo}</h2>${p.html}</section>`).join('')}
         <p class="error" id="error" role="alert"></p>
+        <div class="nav">${varias ? '<button type="button" class="atras" id="atras" hidden>Atrás</button>' : ''}<button class="principal" id="enviar">${varias ? 'Siguiente' : textoFinal}</button></div>
       </form>
       <p class="nota">Este enlace es personal y sirve una sola vez.${cuenta ? ' Tu contraseña solo la conoces tú: nadie de Outlet Prime puede verla.' : ''}</p>`;
     const f = document.getElementById('f'), error = document.getElementById('error'), boton = document.getElementById('enviar');
-    const textoBoton = boton.textContent;
+    // Cambiar de página: solo se ve una parte a la vez
+    let actual = 0;
+    const secciones = [...f.querySelectorAll('.parte')], atras = document.getElementById('atras');
+    const mostrar = (i, arriba = true) => {
+      actual = Math.max(0, Math.min(ULT, i));
+      secciones.forEach((s, k) => { s.hidden = k !== actual; });
+      document.getElementById('bienvenida').hidden = actual > 0;
+      if (varias) {
+        [...document.getElementById('avance').children].forEach((b, k) => b.classList.toggle('hecho', k <= actual));
+        document.getElementById('avance-txt').textContent = `Paso ${actual + 1} de ${PARTES.length}`;
+        atras.hidden = actual === 0;
+      }
+      boton.textContent = actual === ULT ? textoFinal : 'Siguiente';
+      error.textContent = '';
+      if (arriba) window.scrollTo(0, 0);
+    };
+    if (atras) atras.onclick = () => mostrar(actual - 1);
+    mostrar(0, false);
     const firma = acuerdo ? montarFirma(document.getElementById('firma'), hay => { document.getElementById('pista').hidden = hay; }) : null;
     if (firma) document.getElementById('borrar-firma').onclick = () => firma.borrar();
     if (horarios) {
@@ -262,42 +295,58 @@
       });
       pintarCal();
     }
-    const fallo = (msg, campo) => { error.textContent = msg; if (campo && campo.focus) campo.focus(); if (campo && campo.scrollIntoView) campo.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+    const fallo = (msg, campo) => { error.textContent = msg; if (campo && campo.focus) campo.focus({ preventScroll: true }); if (campo && campo.scrollIntoView) campo.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+    // Lo que se va a enviar; cada página lo llena al revisarse
+    const D = { email: '', pass: '', redes: null, horarios: null, acuerdo: null };
+    // Cada revisión devuelve null si todo está bien, o [mensaje, campo] con lo que falta
+    const REVISAR = {
+      cuenta: () => {
+        D.email = f.email.value.trim().toLowerCase(); D.pass = f.password.value;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(D.email)) return ['Escribe un correo válido.', f.email];
+        if (D.pass.length < 8) return ['La contraseña debe tener por lo menos 8 letras o números.', f.password];
+        if (D.pass !== f.password2.value) return ['Las dos contraseñas no son iguales.', f.password2];
+        return null;
+      },
+      redes: () => {
+        D.redes = {};
+        REDES.forEach(([k]) => { const x = f['red_' + k].value.trim(); if (x) D.redes[k] = x; });
+        return Object.keys(D.redes).length ? null : ['Escribe por lo menos una de tus redes sociales.', f.red_tiktok];
+      },
+      horarios: () => {
+        D.horarios = {};
+        DIAS.forEach(([k]) => { if (elegidos[k].length) D.horarios[k] = elegidos[k].slice(); });
+        return Object.keys(D.horarios).length ? null : ['Elige en el calendario por lo menos un horario en el que puedas transmitir.', document.getElementById('cal')];
+      },
+      documentos: () => {
+        if (!f.id_frente.files[0]) return ['Falta la foto de tu identificación (por el frente).', f.id_frente];
+        if (!f.comprobante.files[0]) return ['Falta tu comprobante de domicilio.', f.comprobante];
+        return null;
+      },
+      acuerdo: () => {
+        if (f.nombre_legal.value.trim().length < 5) return ['Escribe tu nombre completo, como aparece en tu identificación.', f.nombre_legal];
+        if (!firma.firmo()) return ['Falta tu firma: dibújala en el recuadro.', document.getElementById('firma')];
+        if (!f.mayor_edad.checked) return ['Confirma que eres mayor de edad.', f.mayor_edad];
+        if (!f.acepta.checked) return ['Para continuar tienes que aceptar el acuerdo.', f.acepta];
+        D.acuerdo = { nombre_legal: f.nombre_legal.value.trim(), firma: firma.imagen(), acepta: true, mayor_edad: true };
+        return null;
+      },
+    };
+    const revisa = i => {
+      const r = REVISAR[PARTES[i].id]();
+      if (!r) return true;
+      if (i !== actual) mostrar(i, false);
+      fallo(r[0], r[1]);
+      return false;
+    };
 
     f.onsubmit = async e => {
       e.preventDefault();
       error.textContent = '';
-      let email = '', pass = '';
-      if (cuenta) {
-        email = f.email.value.trim().toLowerCase(); pass = f.password.value;
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return fallo('Escribe un correo válido.', f.email);
-        if (pass.length < 8) return fallo('La contraseña debe tener por lo menos 8 letras o números.', f.password);
-        if (pass !== f.password2.value) return fallo('Las dos contraseñas no son iguales.', f.password2);
-      }
-      let misRedes = null;
-      if (redes) {
-        misRedes = {};
-        REDES.forEach(([k]) => { const x = f['red_' + k].value.trim(); if (x) misRedes[k] = x; });
-        if (!Object.keys(misRedes).length) return fallo('Escribe por lo menos una de tus redes sociales.', f.red_tiktok);
-      }
-      let misHorarios = null;
-      if (horarios) {
-        misHorarios = {};
-        DIAS.forEach(([k]) => { if (elegidos[k].length) misHorarios[k] = elegidos[k].slice(); });
-        if (!Object.keys(misHorarios).length) return fallo('Elige en el calendario por lo menos un horario en el que puedas transmitir.', document.getElementById('cal'));
-      }
-      if (docs) {
-        if (!f.id_frente.files[0]) return fallo('Falta la foto de tu identificación (por el frente).', f.id_frente);
-        if (!f.comprobante.files[0]) return fallo('Falta tu comprobante de domicilio.', f.comprobante);
-      }
-      let datosAcuerdo = null;
-      if (acuerdo) {
-        if (f.nombre_legal.value.trim().length < 5) return fallo('Escribe tu nombre completo, como aparece en tu identificación.', f.nombre_legal);
-        if (!firma.firmo()) return fallo('Falta tu firma: dibújala en el recuadro.', document.getElementById('firma'));
-        if (!f.mayor_edad.checked) return fallo('Confirma que eres mayor de edad.', f.mayor_edad);
-        if (!f.acepta.checked) return fallo('Para continuar tienes que aceptar el acuerdo.', f.acepta);
-        datosAcuerdo = { nombre_legal: f.nombre_legal.value.trim(), firma: firma.imagen(), acepta: true, mayor_edad: true };
-      }
+      if (!revisa(actual)) return;
+      if (actual < ULT) { mostrar(actual + 1); return; }
+      // Última página: se revisa todo otra vez antes de enviar
+      for (let i = 0; i < PARTES.length; i++) if (!revisa(i)) return;
+      const email = D.email, pass = D.pass, misRedes = D.redes, misHorarios = D.horarios, datosAcuerdo = D.acuerdo;
       boton.disabled = true;
       try {
         if (docs) {
@@ -324,8 +373,11 @@
         f.reset();
         listo(v, email);
       } catch (ex) {
-        error.textContent = ex.message || 'No se pudo terminar el registro.';
-        boton.disabled = false; boton.textContent = textoBoton;
+        const msg = ex.message || 'No se pudo terminar el registro.';
+        boton.disabled = false;
+        // Si el problema es del correo o la contraseña, se regresa a esa página para corregirlo
+        mostrar(cuenta && /correo|contrase/i.test(msg) ? 0 : ULT, false);
+        error.textContent = msg;
       }
     };
   };
