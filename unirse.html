@@ -62,6 +62,10 @@
   .casilla input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--marca); }
   button.principal, .boton { display: block; width: 100%; padding: 16px; margin-top: 10px; font: inherit; font-weight: 700; color: #fff; background: var(--marca); border: 0; border-radius: 14px; cursor: pointer; text-align: center; text-decoration: none; }
   button:disabled { opacity: .6; }
+  .doc-estado { margin: -8px 0 12px; font-size: 13.5px; font-weight: 600; min-height: 1.2em; }
+  .doc-estado.ok { color: #1a7f47; }
+  .doc-estado.mal { color: var(--marca); }
+  .doc-estado.espera { color: var(--suave); font-weight: 400; }
   .error { color: var(--marca); font-weight: 600; min-height: 1.4em; margin: 10px 0 0; text-align: center; }
   .nota { color: var(--suave); font-size: 13px; text-align: center; margin: 18px 0 0; }
   .listo { text-align: center; }
@@ -92,6 +96,14 @@
   const cfg = window.APP_CONFIG || {};
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const MAX_ARCHIVO = 8 * 1024 * 1024;
+  // Nada se queda "pensando" para siempre: si algo tarda de más, se avisa con un mensaje claro
+  const conLimite = (promesa, ms, msg) => Promise.race([promesa, new Promise((_, mal) => setTimeout(() => mal(new Error(msg)), ms))]);
+  // Si algo falla se anota en qué paso y con qué mensaje (sin datos personales), para poder ayudar a la persona
+  const reportar = (paso, msg) => {
+    try { sb.rpc('equipo_invitacion_error', { p_token: token, p_paso: String(paso), p_mensaje: String(msg), p_agente: navigator.userAgent }).then(() => {}, () => {}); } catch (e) { /* no estorba */ }
+  };
+  window.addEventListener('error', e => reportar('pagina', e.message || 'error'));
+  window.addEventListener('unhandledrejection', e => reportar('pagina', (e.reason && e.reason.message) || String(e.reason || 'error')));
 
   const MOTIVO = {
     usada: ['✅', 'Esta invitación ya se usó', 'Tu cuenta ya está creada. En cuanto la autoricen podrás entrar al panel con tu correo y tu contraseña.'],
@@ -206,8 +218,11 @@
     if (docs) PARTES.push({ id: 'documentos', titulo: 'Tus documentos', html: `
           <p class="ayuda">Sube una foto clara (que se lea todo) o un PDF. Se guardan de forma privada: solo la titular de Outlet Prime puede verlos.</p>
           <label>Identificación oficial, por el frente <small>(INE o pasaporte)</small><input name="id_frente" type="file" accept="image/*,application/pdf" required></label>
+          <p class="doc-estado" id="estado-id_frente" role="status"></p>
           <label>Identificación oficial, por atrás <small>(si es INE)</small><input name="id_reverso" type="file" accept="image/*,application/pdf"></label>
-          <label>Comprobante de domicilio <small>(luz, agua, teléfono o banco; de los últimos 3 meses)</small><input name="comprobante" type="file" accept="image/*,application/pdf" required></label>` });
+          <p class="doc-estado" id="estado-id_reverso" role="status"></p>
+          <label>Comprobante de domicilio <small>(luz, agua, teléfono o banco; de los últimos 3 meses)</small><input name="comprobante" type="file" accept="image/*,application/pdf" required></label>
+          <p class="doc-estado" id="estado-comprobante" role="status"></p>` });
     if (acuerdo) PARTES.push({ id: 'acuerdo', titulo: 'Acuerdo', html: `
           <p class="ayuda">Léelo completo. Si tienes dudas, pregúntale a quien te invitó antes de firmar.</p>
           <div class="acuerdo" tabindex="0"><b>${esc(acuerdo.titulo)}</b>${esc(acuerdo.texto)}</div>
@@ -295,16 +310,40 @@
       });
       pintarCal();
     }
-    const fallo = (msg, campo) => { error.textContent = msg; if (campo && campo.focus) campo.focus({ preventScroll: true }); if (campo && campo.scrollIntoView) campo.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+    // Los documentos se preparan en cuanto se eligen (en iPhone, una foto recién tomada puede dejar de
+    // poder leerse si se espera hasta el final). Aquí queda cada uno ya listo para subir.
+    const DOCS = [['id_frente', 'tu identificación (frente)'], ['id_reverso', 'tu identificación (atrás)'], ['comprobante', 'tu comprobante de domicilio']];
+    const LISTOS = {}, PREPARANDO = {};
+    if (docs) DOCS.forEach(([clave, nombre]) => {
+      const campo = f[clave], estado = document.getElementById('estado-' + clave);
+      const pon = (clase, texto) => { estado.className = 'doc-estado ' + clase; estado.textContent = texto; };
+      campo.addEventListener('change', () => {
+        const archivo = campo.files[0];
+        if (!archivo) return;   // canceló: se queda el que ya estaba
+        error.textContent = '';
+        pon('espera', 'Preparando…');
+        const tarea = PREPARANDO[clave] = conLimite(prepararArchivo(archivo, nombre), 30000, `La foto de ${nombre} tardó demasiado. Elígela otra vez desde tu galería.`)
+          .then(blob => { if (PREPARANDO[clave] !== tarea) return; LISTOS[clave] = blob; pon('ok', '✓ Lista'); })
+          .catch(ex => {
+            if (PREPARANDO[clave] !== tarea) return;
+            delete LISTOS[clave]; campo.value = '';
+            pon('mal', ex.message || 'No se pudo leer. Elígela otra vez.');
+            reportar('documentos', `${clave}: ${ex.message} [${archivo.type || 'sin tipo'}, ${Math.round(archivo.size / 1024)} KB]`);
+          })
+          .finally(() => { if (PREPARANDO[clave] === tarea) delete PREPARANDO[clave]; });
+      });
+    });
+    const fallo = (msg, campo) => { reportar(PARTES[actual].id, msg); error.textContent = msg; if (campo && campo.focus) campo.focus({ preventScroll: true }); if (campo && campo.scrollIntoView) campo.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
     // Lo que se va a enviar; cada página lo llena al revisarse
-    const D = { email: '', pass: '', redes: null, horarios: null, acuerdo: null };
+    const D = { email: '', pass: '', pass2: '', redes: null, horarios: null, acuerdo: null };
     // Cada revisión devuelve null si todo está bien, o [mensaje, campo] con lo que falta
     const REVISAR = {
       cuenta: () => {
-        D.email = f.email.value.trim().toLowerCase(); D.pass = f.password.value;
+        const yaRevisada = actual !== 0 && D.email && D.pass;
+        if (!(yaRevisada && !f.password.value)) { D.email = f.email.value.trim().toLowerCase(); D.pass = f.password.value; D.pass2 = f.password2.value; }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(D.email)) return ['Escribe un correo válido.', f.email];
         if (D.pass.length < 8) return ['La contraseña debe tener por lo menos 8 letras o números.', f.password];
-        if (D.pass !== f.password2.value) return ['Las dos contraseñas no son iguales.', f.password2];
+        if (D.pass !== D.pass2) return ['Las dos contraseñas no son iguales.', f.password2];
         return null;
       },
       redes: () => {
@@ -318,8 +357,9 @@
         return Object.keys(D.horarios).length ? null : ['Elige en el calendario por lo menos un horario en el que puedas transmitir.', document.getElementById('cal')];
       },
       documentos: () => {
-        if (!f.id_frente.files[0]) return ['Falta la foto de tu identificación (por el frente).', f.id_frente];
-        if (!f.comprobante.files[0]) return ['Falta tu comprobante de domicilio.', f.comprobante];
+        if (Object.keys(PREPARANDO).length) return ['Espera un momento: se están preparando tus documentos.', null];
+        if (!LISTOS.id_frente) return ['Falta la foto de tu identificación (por el frente).', f.id_frente];
+        if (!LISTOS.comprobante) return ['Falta tu comprobante de domicilio.', f.comprobante];
         return null;
       },
       acuerdo: () => {
@@ -350,24 +390,19 @@
       boton.disabled = true;
       try {
         if (docs) {
-          boton.textContent = 'Preparando tus documentos…';
-          const listos = [];
-          for (const [clave, nombre] of [['id_frente', 'tu identificación (frente)'], ['id_reverso', 'tu identificación (atrás)'], ['comprobante', 'tu comprobante de domicilio']]) {
-            const blob = await prepararArchivo(f[clave].files[0], nombre);
-            if (blob) listos.push({ clave, blob });
-          }
+          const listos = DOCS.filter(([clave]) => LISTOS[clave]).map(([clave]) => ({ clave, blob: LISTOS[clave] }));
           boton.textContent = 'Subiendo tus documentos…';
-          const { data: prep, error: e1 } = await sb.functions.invoke('invitacion', { body: { accion: 'preparar', token, archivos: listos.map(a => ({ clave: a.clave, tipo: a.blob.type })) } });
+          const { data: prep, error: e1 } = await conLimite(sb.functions.invoke('invitacion', { body: { accion: 'preparar', token, archivos: listos.map(a => ({ clave: a.clave, tipo: a.blob.type })) } }), 45000, 'La conexión tardó demasiado. Revisa tu internet e intenta de nuevo.');
           if (e1) throw new Error('No se pudo conectar. Revisa tu internet e intenta de nuevo.');
           if (!prep || !prep.ok) throw new Error((prep && prep.error) || 'No se pudieron subir tus documentos.');
           for (const s of prep.subidas) {
             const a = listos.find(x => x.clave === s.clave);
-            const { error: e2 } = await sb.storage.from('expedientes').uploadToSignedUrl(s.ruta, s.permiso, a.blob, { contentType: a.blob.type, upsert: true });
+            const { error: e2 } = await conLimite(sb.storage.from('expedientes').uploadToSignedUrl(s.ruta, s.permiso, a.blob, { contentType: a.blob.type, upsert: true }), 120000, 'Tus documentos tardaron demasiado en subir. Revisa tu internet e intenta de nuevo.');
             if (e2) throw new Error('No se pudo subir uno de tus documentos. Revisa tu internet e intenta de nuevo.');
           }
         }
         boton.textContent = cuenta ? 'Creando tu cuenta…' : 'Guardando…';
-        const { data, error: err } = await sb.functions.invoke('invitacion', { body: { token, email, password: pass, acuerdo: datosAcuerdo, redes: misRedes, disponibilidad: misHorarios } });
+        const { data, error: err } = await conLimite(sb.functions.invoke('invitacion', { body: { token, email, password: pass, acuerdo: datosAcuerdo, redes: misRedes, disponibilidad: misHorarios } }), 60000, 'La conexión tardó demasiado. Revisa tu internet e intenta de nuevo.');
         if (err) throw new Error('No se pudo terminar. Revisa tu internet e intenta de nuevo.');
         if (!data || !data.ok) throw new Error((data && data.error) || 'No se pudo terminar el registro.');
         f.reset();
@@ -378,6 +413,7 @@
         // Si el problema es del correo o la contraseña, se regresa a esa página para corregirlo
         mostrar(cuenta && /correo|contrase/i.test(msg) ? 0 : ULT, false);
         error.textContent = msg;
+        reportar('envio', msg);
       }
     };
   };
