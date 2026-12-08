@@ -2683,6 +2683,7 @@ async function infoPrenda(num, botones = true) {
     <div class="cas-cab"><b style="font-size:24px">${num4(p.numero)}</b><span class="chip ${ET[p.estado][0]}">${ET[p.estado][1]}</span></div>
     ${que ? `<p>${que}</p>` : ''}
     ${botones && p.estado === 'disponible' && esperan && puede.duena() ? `<div class="fila-botones"><button type="button" class="btn btn-mini btn-marca" data-dar-espera="${p.numero}" data-quien="${esc(enEspera[0].clienta)}">Dársela a quien espera</button></div>` : ''}
+    ${botones && duena && duena.estado === 'apartada' && puede.pasar() ? `<div class="fila-botones"><button type="button" class="btn btn-mini btn-marca" data-pasar="${duena.id}">Pasar a otra clienta</button></div>` : ''}
     <small><b>${dinero(p.precio)}</b> · registrada ${fechaHora(p.registrada_en)}</small>
     ${botones && puede.duena() && ['disponible', 'apartada'].includes(p.estado) ? `<div class="fila-botones"><button type="button" class="btn btn-mini btn-secundario" data-precio-clave="${num4(p.numero)}" data-precio-actual="${Number(p.precio)}">Cambiar precio</button></div>` : ''}
     ${hist.length ? `<div class="lista-simple">${hist.map(a => `<div><b>${esc(a.clienta)}</b> · ${EA[a.estado] || a.estado}${a.casillero ? ' · ' + esc(a.casillero) : ''}<br><small>${fechaHora(a.mensaje_en)}</small></div>`).join('')}</div>` : ''}
@@ -2773,6 +2774,7 @@ conectar.prendas = raiz => {
     if (!(precio > 0)) { toast('Escribe un precio mayor a cero.', 'error'); return; }
     if (await cambiarPrecios(b.dataset.precioClave, precio)) pintar();
   });
+  $$('[data-pasar]', raiz).forEach(b => b.onclick = async () => { if (await pasarAOtra(b.dataset.pasar)) pintar(); });
   // La Dueña decide darle una prenda libre a la primera clienta de su lista de espera
   $$('[data-dar-espera]', raiz).forEach(b => b.onclick = async () => {
     const clave = num4(+b.dataset.darEspera);
