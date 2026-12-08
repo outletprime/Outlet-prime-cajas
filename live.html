@@ -88,6 +88,7 @@ body.host #tareas { display: none; }
 .btn-peligro { background: var(--vencida); color: #fff; }
 .btn-grande { width: 100%; min-height: 54px; font-size: 17px; }
 .btn-mini { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.btn-arrep.btn-quitar { color: var(--vencida); border-color: var(--vencida); }
 .fila-botones { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .tarjeta { padding: 14px; border-radius: var(--radio); background: var(--superficie); border: 1px solid var(--borde); box-shadow: var(--sombra); display: grid; gap: 10px; }
@@ -2907,17 +2908,24 @@ function conectarAvisos(raiz) {
 
 /* ---------- Equipo y niveles (solo dueñas) ---------- */
 async function htmlEquipo() {
-  let gente = [], historial = [], datosHost = [], inv = null, acuerdoTxt = null;
+  let gente = [], historial = [], datosHost = [], inv = null, acuerdoTxt = null, quitados = [];
   try {
-    [gente, historial, datosHost, inv, acuerdoTxt] = await Promise.all([
+    [gente, historial, datosHost, inv, acuerdoTxt, quitados] = await Promise.all([
       rpc('equipo_listar'),
       q(sb.from('bitacora').select('*').order('id', { ascending: false }).limit(30)),
       q(sb.from('equipo').select('usuario_id, nombre_host, comision, redes, disponibilidad').eq('rol', 'presentadora')).catch(() => []),
       rpc('equipo_invitaciones_ver').catch(() => null),
       rpc('equipo_acuerdo_ver').catch(() => null),
+      q(sb.from('bitacora').select('detalle, creado_en').eq('accion', 'acceso quitado').order('id', { ascending: false }).limit(200)).catch(() => []),
     ]);
   } catch (e) { return `<div class="tarjeta"><p class="nota">${esc(traducirError(e))}</p></div>`; }
   const hostDe = Object.fromEntries(datosHost.map(h => [h.usuario_id, h]));
+  // Personas a las que se les quitó el acceso: se separan de las cuentas nuevas que todavía no tienen nivel
+  const quitadaDe = {};
+  (quitados || []).forEach(x => { const e = x.detalle && x.detalle.email; if (e && !quitadaDe[e]) quitadaDe[e] = x; });
+  const yaNoEsta = g => !g.rol && !!quitadaDe[g.email];
+  const puedeQuitar = g => !!(inv && inv.titular && g.rol && usuario && g.email !== usuario.email);
+  const botonQuitar = g => puedeQuitar(g) ? `<button type="button" class="btn-arrep btn-quitar" data-quitar="${g.usuario_id}" data-quien="${esc((hostDe[g.usuario_id] || {}).nombre_host || g.email)}" data-puesto="${esc(NIVELES[g.rol] || g.rol)}">Quitar del equipo</button>` : '';
   const DOCS = [['id_frente', 'Identificación (frente)'], ['id_reverso', 'Identificación (atrás)'], ['comprobante', 'Comprobante de domicilio']];
   const htmlDocs = a => DOCS.filter(([k]) => a && a[k]).map(([k, t]) => `<button type="button" class="btn-arrep" data-doc="${esc(a[k])}">${t}</button>`).join('');
   const NOMBRE_RED = { tiktok: 'TikTok', facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', otra: 'Otra' };
@@ -2932,7 +2940,7 @@ async function htmlEquipo() {
     return dias ? `<span>🗓️ Puede transmitir:</span>${dias}` : '';
   };
   const filaExpediente = g => {
-    if (!inv || !inv.titular || !g.rol || g.rol === 'duena') return '';
+    if (!inv || !inv.titular || !g.rol || g.rol === 'duena') return botonQuitar(g) ? `<div class="exp-linea">${botonQuitar(g)}</div>` : '';
     const x = (inv.expedientes || {})[g.usuario_id] || {};
     const partes = [];
     if (x.acuerdo) partes.push(`<span>✅ Acuerdo firmado el ${fechaHora(x.acuerdo.firmado_en)}</span><button type="button" class="btn-arrep" data-acuerdo="${x.acuerdo.id}">Ver acuerdo</button>`);
@@ -2943,6 +2951,7 @@ async function htmlEquipo() {
     if (x.documentos) partes.push(htmlDocs(x.documentos.archivos));
     else partes.push('<span>Sin documentos.</span>');
     partes.push(`<button type="button" class="btn-arrep" data-pedir-exp="${g.usuario_id}" data-rol="${g.rol}" data-nombre="${esc((hostDe[g.usuario_id] || {}).nombre_host || '')}">${x.acuerdo || x.documentos ? 'Pedir de nuevo' : 'Pedir acuerdo y documentos'}</button>`);
+    partes.push(botonQuitar(g));
     return `<div class="exp-linea">${partes.join('')}</div>`;
   };
   const filaHost = g => {
@@ -2954,7 +2963,16 @@ async function htmlEquipo() {
         <button class="btn btn-secundario btn-mini">Guardar</button>
       </form>`;
   };
-  const pendientes = gente.filter(g => !g.rol).length;
+  const pendientes = gente.filter(g => !g.rol && !yaNoEsta(g)).length;
+  const seFueron = gente.filter(yaNoEsta);
+  // De quien ya no está se conservan el acuerdo firmado y sus documentos (solo los ve la titular)
+  const filaGuardado = g => {
+    const x = inv && inv.titular ? (inv.expedientes || {})[g.usuario_id] || {} : {};
+    const partes = [];
+    if (x.acuerdo) partes.push(`<button type="button" class="btn-arrep" data-acuerdo="${x.acuerdo.id}">Ver acuerdo firmado</button>`);
+    if (x.documentos) partes.push(htmlDocs(x.documentos.archivos));
+    return partes.join('') ? `<div class="exp-linea">${partes.join('')}</div>` : '';
+  };
   // Invitaciones: la persona crea su cuenta con un enlace de un solo uso y la titular la autoriza
   const NIVELES_INV = [['presentadora', 'Host'], ['operacion', 'Operación'], ['live', 'Operación live · acomodo'], ['supervisor', 'Supervisor'], ['resurtido', 'Resurtido']];
   const htmlInv = !inv ? '' : !inv.titular
@@ -3013,13 +3031,22 @@ async function htmlEquipo() {
       ${htmlInv}
       ${pendientes && !(inv && inv.titular && inv.por_autorizar.length >= pendientes) ? `<div class="banner banner-aviso">${IC.alerta}<span>${pendientes} ${pendientes === 1 ? 'persona no tiene' : 'personas no tienen'} nivel todavía: no ven nada hasta que se lo asignes.</span></div>` : ''}
       <h3 class="seccion" style="margin:0">Personas</h3>
-      <div class="lista-invitadas">${gente.map(g => `
+      <div class="lista-invitadas">${gente.filter(g => !yaNoEsta(g)).map(g => `
         <div class="miembro${g.rol ? '' : ' pendiente'}">
           <div><b>${esc(g.email)}</b><small>${g.ultimo_ingreso ? 'Último ingreso ' + fechaHora(g.ultimo_ingreso) : 'Nunca ha entrado'}</small></div>
           <select data-nivel="${g.usuario_id}" aria-label="Nivel de ${esc(g.email)}">${opciones(g.rol)}</select>
           ${filaHost(g)}
           ${filaExpediente(g)}
         </div>`).join('')}</div>
+      ${seFueron.length ? `<details class="plegable"><summary>Personas que ya no están (${seFueron.length})</summary>
+        <div class="lista-invitadas">${seFueron.map(g => `
+        <div class="miembro">
+          <div><b>${esc(g.email)}</b><small>Se quitó el ${fechaHora(quitadaDe[g.email].creado_en)}${quitadaDe[g.email].detalle.antes ? ' · era ' + esc(NIVELES[quitadaDe[g.email].detalle.antes] || quitadaDe[g.email].detalle.antes) : ''}</small></div>
+          ${inv && inv.titular ? `<select data-nivel="${g.usuario_id}" aria-label="Volver a dar acceso a ${esc(g.email)}">${opciones('').replace('>Sin acceso<', '>Volver a dar acceso…<')}</select>` : ''}
+          ${filaGuardado(g)}
+        </div>`).join('')}</div>
+        <p class="nota">Ya no pueden entrar. Se conservan sus lives, sus resultados, el acuerdo que firmaron y sus documentos. Si alguien regresa, elige su puesto en "Volver a dar acceso".</p>
+      </details>` : ''}
       <p class="nota"><b>Hosts:</b> escribe el nombre con el que presenta (el mismo que sale en las notas de cobro) para que sus lives queden a su cuenta. La comisión es opcional: si la dejas vacía, la host no ve ninguna comisión.</p>
       <div class="fila-botones"><button type="button" class="btn btn-secundario" id="ver-resultados-hosts">Ver resultados de las hosts</button></div>
       <p class="nota">${inv && inv.titular ? 'Para agregar a alguien usa <b>Invitar a alguien</b> (arriba): la persona crea su cuenta sola y tú la autorizas.' : 'Las cuentas nuevas las invita y las autoriza la titular de la cuenta.'}</p>
@@ -3036,6 +3063,11 @@ function conectarEquipo(raiz) {
     const ok = await accion(() => rpc('equipo_asignar', { p_usuario: sel.dataset.nivel, p_rol: rol }), rol ? `${quien}: ${NIVELES[rol]}` : `${quien}: sin acceso`);
     if (ok && quien === usuario.email && rol !== 'duena') { setTimeout(() => location.reload(), 1200); return; }
     pintar();
+  });
+  $$('[data-quitar]', raiz).forEach(b => b.onclick = async () => {
+    const quien = b.dataset.quien;
+    if (!(await confirmar(`¿Quitar a ${quien}?`, `<p><b>${esc(quien)}</b> (${esc(b.dataset.puesto)}) ya no podrá entrar a Cajas ni al panel${/^Host/.test(b.dataset.puesto) ? ', ni aparecerá en la lista para iniciar lives' : ''}.</p><p>Se conservan sus lives, sus resultados, el acuerdo firmado y sus documentos. Si regresa, puedes volver a darle acceso.</p>`, 'Quitar', true))) return;
+    if (await accion(() => rpc('equipo_asignar', { p_usuario: b.dataset.quitar, p_rol: null }), `${quien} ya no tiene acceso`)) { D.hostsEn = 0; pintar(); }
   });
   $$('[data-host-datos]', raiz).forEach(f => f.onsubmit = async e => {
     e.preventDefault();
