@@ -89,6 +89,10 @@ body.host #tareas { display: none; }
 .btn-grande { width: 100%; min-height: 54px; font-size: 17px; }
 .btn-mini { min-height: 36px; padding: 0 12px; font-size: 14px; }
 .btn-arrep.btn-quitar { color: var(--vencida); border-color: var(--vencida); }
+.pasar-lista { display: grid; gap: 6px; margin: 6px 0; }
+.pasar-op { display: block; width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--borde); background: var(--superficie-2); color: var(--texto); font: inherit; cursor: pointer; }
+.pasar-op small { display: block; color: var(--texto-2); }
+.pasar-busca { display: grid; gap: 4px; margin-top: 10px; font-weight: 600; }
 .fila-botones { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .tarjeta { padding: 14px; border-radius: var(--radio); background: var(--superficie); border: 1px solid var(--borde); box-shadow: var(--sombra); display: grid; gap: 10px; }
@@ -511,6 +515,8 @@ const puede = {
   operar: () => ROL === 'duena' || ROL === 'operacion',
   duena: () => ROL === 'duena',
   acomodar: () => ['duena', 'operacion', 'live'].includes(ROL),
+  // Pasar una prenda apartada (sin pagar) a otra clienta, la que se elija
+  pasar: () => ['duena', 'live'].includes(ROL),
   // Confirmar que un pedido está completo en su casillero (después de cerrar el live)
   confirmarPedido: () => ['duena', 'operacion', 'live'].includes(ROL),
   // Supervisor solo cambia esto: ligar a una clienta que mandó su WhatsApp por DM
@@ -763,7 +769,7 @@ async function vistaAcomodo() {
     <h3 class="seccion">Llevar a su casillero · ${acomodar.length}</h3>
     ${acomodar.length ? `<div class="acomodo">${acomodar.map(f => `<div class="acomodo-fila">
         <div><b class="acomodo-num">${esc(f.etiqueta)}</b> <span class="flecha">→</span> <b class="acomodo-cas">${esc(f.casillero || 'SIN CASILLERO')}</b><small>${esc(nombreCorto(f.clienta))} · ${hora(f.creado_en)}</small>
-          ${puede.acomodar() ? `<button type="button" class="btn-arrep" data-arrep="${f.id}">Se arrepintió</button>` : ''}</div>
+          ${puede.acomodar() ? `<button type="button" class="btn-arrep" data-arrep="${f.id}">Se arrepintió</button>` : ''}${puede.pasar() ? ` <button type="button" class="btn-arrep" data-pasar="${f.id}">Pasar a otra clienta</button>` : ''}</div>
         ${puede.acomodar() ? `<div class="acomodo-btns"><button type="button" class="btn acomodo-x" data-equivocado="${f.id}" data-etq="${esc(f.etiqueta)}" data-cl="${esc(nombreCorto(f.clienta))}" aria-label="Código equivocado ${esc(f.etiqueta)}">✕</button>${boton(f, 'acomodar')}</div>` : boton(f, 'acomodar')}</div>`).join('')}</div>`
       : '<div class="vacio"><p>Todo acomodado 👌</p></div>'}
     ${regresar.length ? `<h3 class="seccion">Regresar al rack · ${regresar.length}</h3>
@@ -805,6 +811,7 @@ function conectarAcomodo(raiz) {
     marcar({ regresar: 'live_regresar_rack', equivocado: 'live_codigo_equivocado' }[b.dataset.cual] || 'live_acomodar', b.dataset.deshacer, true));
   // X: la clave no corresponde (no aparece esa etiqueta o no es la prenda). Sale de la lista y se avisa al equipo.
   $$('[data-arrep]', raiz).forEach(b => b.onclick = async () => { if (await seArrepintio(b.dataset.arrep)) pintar(); });
+  $$('[data-pasar]', raiz).forEach(b => b.onclick = async () => { if (await pasarAOtra(b.dataset.pasar)) pintar(); });
   $$('[data-equivocado]', raiz).forEach(b => b.onclick = async () => {
     if (!(await confirmar('Código equivocado', `<p>¿Marcar la <b>${esc(b.dataset.etq)}</b>${b.dataset.cl ? ` de <b>${esc(b.dataset.cl)}</b>` : ''} como <b>código equivocado</b>?</p>
       <p>Sale de tu lista y le llega un aviso a la dueña para revisarlo con la clienta. Si te equivocaste, la regresas con <b>Deshacer</b> en "Hechas recientemente".</p>`, 'Sí, código equivocado', true))) return;
@@ -2307,7 +2314,7 @@ function htmlDetalle(d) {
     ${d.revisable && !editable ? '<p class="nota">Solo ver: Operación live marca cada prenda.</p>' : ''}
     <div class="rev-lista">${ps.map(p => `<div class="rev-fila${p.revision ? ' rev-' + p.revision : ''}">
         <div class="rev-info"><div><b class="rev-clave">${esc(p.clave)}${varios && p.casillero ? ` <span class="rev-cas">→ ${esc(p.casillero)}</span>` : ''}</b><small>${estado(p)}${p.revision_por ? ' · ' + esc(String(p.revision_por).split('@')[0]) + ' ' + hora(p.revision_en) : ''}</small></div>
-          ${p.estado === 'apartada' && puede.acomodar() ? `<button type="button" class="btn-arrep" data-arrep="${p.id}">Se arrepintió</button>` : ''}</div>
+          ${p.estado === 'apartada' && puede.acomodar() ? `<button type="button" class="btn-arrep" data-arrep="${p.id}">Se arrepintió</button>` : ''}${p.estado === 'apartada' && puede.pasar() ? ` <button type="button" class="btn-arrep" data-pasar="${p.id}">Pasar a otra clienta</button>` : ''}</div>
         ${editable ? `<div class="rev-btns">
           <button type="button" class="btn btn-mini ${p.revision === 'encontrada' ? 'rev-si' : 'btn-secundario'}" data-rev="encontrada" data-ap="${p.id}">Encontrada</button>
           <button type="button" class="btn btn-mini ${p.revision === 'no_encontrada' ? 'rev-no' : 'btn-secundario'}" data-rev="no_encontrada" data-ap="${p.id}">No encontrada</button>
@@ -2335,6 +2342,45 @@ function htmlCuentaFinal(d) {
       <p class="nota">Las no encontradas quedan como disponibles (si aparecen se pueden volver a vender); las no vendibles se dan de baja.</p>` : ''}
     ${si.length ? `<p>Su nota de cobro saldrá por <b>${dinero(total)}</b>.</p>`
       : '<div class="banner banner-aviso"><span><b>No queda nada que cobrar:</b> el pedido se cancela y el casillero queda libre.</span></div>'}`;
+}
+// "Pasar a otra clienta": quien acomoda elige a quién se le da una prenda apartada sin pagar
+// (primero salen las que están en espera de esa prenda; también se puede buscar a cualquier clienta registrada).
+async function pasarAOtra(apartado) {
+  const info = await accion(() => rpc('live_pasar_info', { p_apartado: apartado }));
+  if (!info || info === true) return false;
+  const fila = c => `<button type="button" class="pasar-op" data-cl="${c.id}" data-nombre="${esc(c.nombre)}"><b>${esc(c.nombre)}</b>${c.usuario ? `<small>@${esc(c.usuario)}</small>` : ''}</button>`;
+  const elegida = await modal({
+    titulo: `Pasar la ${info.clave} a otra clienta`,
+    html: `<p>Hoy es de <b>${esc(info.clienta)}</b>. Elige a quién se la das.</p>
+      ${info.espera.length ? `<h3 class="seccion">En espera de esta prenda</h3><div class="pasar-lista">${info.espera.map(fila).join('')}</div>` : '<p class="nota">Nadie está en espera de esta prenda.</p>'}
+      <label class="pasar-busca">Buscar a otra clienta<input type="search" id="pasar-buscar" placeholder="Nombre, usuario o teléfono" autocomplete="off"></label>
+      <div class="pasar-lista" id="pasar-res"></div>`,
+    botones: [{ texto: 'Cancelar', valor: false, clase: 'btn-secundario' }],
+    alAbrir: (fondo, cerrar) => {
+      let espera = 0, turno = 0;
+      fondo.addEventListener('click', e => { const b = e.target.closest('[data-cl]'); if (b) cerrar({ id: b.dataset.cl, nombre: b.dataset.nombre }); });
+      $('#pasar-buscar', fondo).oninput = e => {
+        clearTimeout(espera);
+        const txt = e.target.value.trim(), yo = ++turno, res = $('#pasar-res', fondo);
+        if (txt.length < 2) { res.innerHTML = ''; return; }
+        espera = setTimeout(async () => {
+          try {
+            const r = (await rpc('live_pasar_buscar', { p_texto: txt })).filter(c => c.id !== info.clienta_id);
+            if (yo !== turno) return;
+            res.innerHTML = r.length ? r.map(fila).join('') : '<p class="nota">No encontré a nadie con ese dato. Si es nueva, primero hay que registrarla.</p>';
+          } catch (err) { if (yo === turno) res.innerHTML = `<p class="nota">${esc(traducirError(err))}</p>`; }
+        }, 300);
+      };
+    },
+  });
+  if (!elegida) return false;
+  if (!(await confirmar('Confirma el cambio', `<p>Vas a quitarle la <b>${esc(info.clave)}</b> a <b>${esc(info.clienta)}</b> y dársela a <b>${esc(elegida.nombre)}</b>.</p>
+    ${info.nota_enviada ? `<div class="banner banner-aviso"><span>A <b>${esc(info.clienta)}</b> ya se le mandó su nota de cobro: su total cambia y hay que volver a mandársela.</span></div>` : ''}
+    <p>A <b>${esc(elegida.nombre)}</b> le llega un WhatsApp avisándole que la prenda ya es suya.</p>`, 'Sí, pasarla', true))) return false;
+  const r = await accion(() => rpc('live_pasar_a_clienta', { p_apartado: apartado, p_clienta: elegida.id, p_por: usuario.nombre || usuario.email }));
+  if (!r || r === true) return false;
+  toast(`${r.clave}: ahora es de ${r.a}${r.casillero ? ' · llévala al ' + r.casillero : ''}`);
+  return true;
 }
 // "Se arrepintió": la clienta ya no quiere la prenda. Dos confirmaciones; pasa sola a la siguiente en espera.
 async function seArrepintio(apartado) {
@@ -2423,6 +2469,8 @@ async function abrirDetalle(id) {
         if (!b) return;
         if (b.dataset.arrep) {
           if (await seArrepintio(b.dataset.arrep)) repintar(await accion(() => rpc('live_pedido_detalle', { p_cuenta: d.id })));
+        } else if (b.dataset.pasar) {
+          if (await pasarAOtra(b.dataset.pasar)) repintar(await accion(() => rpc('live_pedido_detalle', { p_cuenta: d.id })));
         } else if (b.dataset.rev) {
           const p = d.piezas.find(x => x.id === b.dataset.ap);
           const nueva = p && p.revision === b.dataset.rev ? null : b.dataset.rev;   // tocar otra vez quita la marca
@@ -3017,6 +3065,7 @@ async function htmlEquipo() {
     'acceso quitado': d => `${d.email} (era ${NIVELES[d.antes] || d.antes})`,
     'invitación creada': d => `${d.para} · ${d.nivel}`,
     'cuenta rechazada': d => `${d.para}${d.email ? ' (' + d.email + ')' : ''}`,
+    'prenda pasada a otra clienta': d => `${d.clave}: de ${d.de} a ${d.a}${d.casillero ? ' · casillero ' + d.casillero : ''}`,
   };
   const describir = h => {
     const d = h.detalle || {};
