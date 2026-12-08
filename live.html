@@ -2673,7 +2673,15 @@ async function infoPrenda(num, botones = true) {
   const enEspera = hist.filter(a => a.estado === 'espera').sort((a, b) => new Date(a.mensaje_en || a.creado_en) - new Date(b.mensaje_en || b.creado_en));
   const esperan = enEspera.length;
   let que = '';
-  if (duena) que = `<b>Es de ${esc(duena.clienta)}.</b> ${duena.casillero ? `Va en el casillero <b>${esc(duena.casillero)}</b>.` : 'Todavía no tiene casillero.'}${duena.estado === 'pagada' ? ' Ya está pagada.' : ''}${esperan ? ` Hay ${esperan} en espera.` : ''}`;
+  // Si ya está pagada: en qué caja va (o si sigue en su casillero esperando pasar a la caja)
+  let cta = null;
+  if (duena && duena.estado === 'pagada' && duena.cuenta_id) [cta] = await q(sb.from('live_cuentas').select('caja, casillero_liberado_en').eq('id', duena.cuenta_id)).catch(() => []);
+  const dondeVa = !duena ? '' : duena.estado !== 'pagada'
+    ? (duena.casillero ? `Va en el casillero <b>${esc(duena.casillero)}</b>.` : 'Todavía no tiene casillero.')
+    : 'Ya está pagada. ' + (cta && cta.caja
+        ? (cta.casillero_liberado_en ? `Va en la caja <b>${esc(cta.caja)}</b>.` : `Su caja es la <b>${esc(cta.caja)}</b>${duena.casillero ? `; todavía puede estar en el casillero <b>${esc(duena.casillero)}</b>` : ''}.`)
+        : (duena.casillero ? `Está en el casillero <b>${esc(duena.casillero)}</b>; todavía no tiene caja.` : 'Todavía no tiene caja.'));
+  if (duena) que = `<b>Es de ${esc(duena.clienta)}.</b> ${dondeVa}${esperan ? ` Hay ${esperan} en espera.` : ''}`;
   else if (p.estado === 'apartada') que = '<b>La pidió una clienta nueva que todavía no se registra</b> (sale en "Pide DM"). Va en la charola de pendientes.';
   else if (p.estado === 'disponible' && esperan) que = `<b>Está libre</b> y ${esperan === 1 ? 'hay 1 clienta en espera' : `hay ${esperan} clientas en espera`}. La primera es <b>${esc(enEspera[0].clienta)}</b>. No se le pasó sola a nadie: una Dueña decide si se la da.`;
   else if (p.estado === 'disponible') que = hist.length
