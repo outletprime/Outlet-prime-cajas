@@ -780,7 +780,7 @@ async function vistaAcomodo() {
     ${charola.length ? `<h3 class="seccion">En la charola de pendientes · ${charola.length}</h3>
     <p class="nota">Las pidieron clientas nuevas que aún no se registran. Déjalas en la charola: cuando se registren aparecen arriba con su casillero; si no, se liberan solas.</p>
     <div class="tarjeta"><div class="lista-simple">${charola.map(x => `<div><b>${num4(x.n)}</b> · @${esc(x.d.usuario)} · ${esc(RED[x.d.red] || x.d.red)} · <span data-fin="${D.cargadoEn + x.d.segundos * 1000}">${mmss(x.d.segundos)}</span></div>`).join('')}</div></div>` : ''}
-    ${hechas.length ? `<details class="tarjeta"><summary>Hechas recientemente (${hechas.length})</summary>
+    ${hechas.length ? `<details class="tarjeta" id="sec-hechas"${hechasAbierto ? ' open' : ''}><summary>Hechas recientemente (${hechas.length})</summary>
       <div class="lista-simple">${hechas.map(f => { const malo = !f.regresada_en && !f.acomodada_en && f.codigo_equivocado_en; return `<div class="acomodo-hecha"><span><b>${esc(f.etiqueta)}</b> ${f.regresada_en ? '→ rack' : malo ? '<span class="chip chip-vencida">✕ código equivocado</span>' : '→ ' + esc(f.casillero || '—')} · <small>${hora(f.regresada_en || (malo ? f.codigo_equivocado_en : f.acomodada_en))} · ${esc((f.regresada_por || (malo ? f.codigo_equivocado_por : f.acomodada_por) || '').split('@')[0])}</small></span>
         ${puede.acomodar() ? `<button type="button" class="btn btn-mini btn-secundario" data-deshacer="${f.id}" data-cual="${f.regresada_en ? 'regresar' : malo ? 'equivocado' : 'acomodar'}">Deshacer</button>` : ''}</div>`; }).join('')}</div></details>` : ''}`;
 }
@@ -810,6 +810,8 @@ function conectarAcomodo(raiz) {
   $$('[data-deshacer]', raiz).forEach(b => b.onclick = () =>
     marcar({ regresar: 'live_regresar_rack', equivocado: 'live_codigo_equivocado' }[b.dataset.cual] || 'live_acomodar', b.dataset.deshacer, true));
   // X: la clave no corresponde (no aparece esa etiqueta o no es la prenda). Sale de la lista y se avisa al equipo.
+  const secHechas = $('#sec-hechas', raiz);
+  if (secHechas) secHechas.ontoggle = () => { hechasAbierto = secHechas.open; };
   $$('[data-arrep]', raiz).forEach(b => b.onclick = async () => { if (await seArrepintio(b.dataset.arrep)) pintar(); });
   $$('[data-pasar]', raiz).forEach(b => b.onclick = async () => { if (await pasarAOtra(b.dataset.pasar)) pintar(); });
   $$('[data-equivocado]', raiz).forEach(b => b.onclick = async () => {
@@ -2103,6 +2105,7 @@ function conectarPrime(raiz) {
 
 /* ---------- Casilleros ---------- */
 let filtroCas = 'todos';
+let hechasAbierto = false;    // "Hechas recientemente" (Acomodo) también se queda como la dejó la persona
 let pagadosAbierto = false;   // la sección "Pedidos pagados" se queda como la dejó la persona aunque el panel se actualice
 // Pedido en revisión: el live ya cerró y falta confirmar que todas sus prendas están en el casillero
 const esRevision = c => c.estado === 'abierta' && c.live_estado === 'cerrado';
