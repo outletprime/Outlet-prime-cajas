@@ -1,8 +1,8 @@
 // Guías con Skydrop (API oficial de Skydropx PRO) para la app de Cajas.
-// Flujo: el Supervisor (o una Dueña) pesa, mide y cotiza → se avisa a las Dueñas → una Dueña elige la
-// paquetería y compra (descuenta saldo de Skydrop) → la guía se imprime sola en la tienda (si el impresor
-// está apagado, se avisa al Supervisor para que la imprima). Con saldo bajo se avisa a las Dueñas.
-// Cotizar es gratis y no compromete nada. Comprar y cancelar solo lo hace una Dueña.
+// Flujo: el Supervisor (o una Dueña) pesa, mide y cotiza → él mismo elige la paquetería, le manda la
+// cotización a la clienta y, cuando paga, compra la guía (descuenta saldo de Skydrop; se avisa a las Dueñas
+// de cada compra del Supervisor). Con saldo bajo se avisa a las Dueñas.
+// Cotizar es gratis y no compromete nada. Comprar y cancelar lo hacen el Supervisor o una Dueña.
 //
 // Secretos (Supabase → Edge Functions → Secrets): SKYDROP_CLIENT_ID y SKYDROP_CLIENT_SECRET
 // (Skydrop → Conexiones → API). Opcional SKYDROP_HOST para apuntar al ambiente de pruebas.
@@ -20,7 +20,7 @@ const HOST = (Deno.env.get('SKYDROP_HOST') || 'https://api-pro.skydropx.com').re
 const ID = Deno.env.get('SKYDROP_CLIENT_ID') ?? '';
 const SECRETO = Deno.env.get('SKYDROP_CLIENT_SECRET') ?? '';
 const PUEDEN = ['duena', 'supervisor'];      // cotizar y revisar
-const AUTORIZA = 'duena';                    // comprar y cancelar
+const AUTORIZA = ['duena', 'supervisor'];    // comprar y cancelar
 const HORAS_TARIFA = 23;            // Skydrop respeta el precio 24 horas
 
 class Aviso extends Error {
@@ -328,19 +328,11 @@ Deno.serve(async req => {
       }).select('id').single();
       if (error) throw error;
       await adm.from('envios_skydrop').delete().eq('asignacion_id', a.id).eq('estado', 'cotizada').neq('id', fila.id);
-      if (rol !== AUTORIZA) {
-        await adm.from('avisos').insert({
-          tipo: 'caja', clave: `guia-autorizar:${fila.id}`,
-          titulo: `🧾 Guía por autorizar · ${corto(para.company, 40)}`,
-          cuerpo: corto(`${q.tarifas.length} ${q.tarifas.length === 1 ? 'opción' : 'opciones'} desde $${q.tarifas[0].total.toFixed(2)} · ${p.peso_kg} kg, ${p.largo}×${p.ancho}×${p.alto} cm · cotizó ${String(quien).split('@')[0]}. Elige la paquetería en Cajas.`, 200),
-          url: `index.html#/salida/${a.id}`, para_rol: AUTORIZA,
-        });
-      }
       return json({ envio: fila.id, tarifas: q.tarifas, completa: q.completa, ...(await saldo()) });
     }
 
     if (accion === 'comprar') {
-      if (rol !== AUTORIZA) throw new Aviso('SOLO_DUENA', 'La compra de la guía la autoriza una Dueña.');
+      if (!AUTORIZA.includes(rol)) throw new Aviso('SOLO_DUENA', 'La guía la compra el Supervisor o una Dueña.');
       const { data: fila } = await adm.from('envios_skydrop').select('*').eq('id', String(c.envio || '')).maybeSingle();
       if (!fila) throw new Aviso('NO_EXISTE', 'Esa cotización ya no existe. Cotiza de nuevo.');
       const t = (fila.tarifas || []).find((x: any) => x.id === String(c.tarifa || ''));
@@ -389,6 +381,15 @@ Deno.serve(async req => {
         throw new Aviso('SKYDROP', e.error || 'La paquetería no generó la guía. No se hizo el cobro o Skydrop lo regresa: revisa tu saldo.');
       }
       const nueva = await guardarCompra(adm, { ...tomada, envio_id: e.id }, e, quien);
+      if (rol !== 'duena') {
+        // Las Dueñas se enteran de cada guía que compra el Supervisor (sale del saldo de Skydrop)
+        await adm.from('avisos').insert({
+          tipo: 'caja', clave: `guia-compro:${fila.id}`,
+          titulo: `🧾 Guía comprada · ${corto((fila.destino && fila.destino.company) || '', 40)}`,
+          cuerpo: corto(`${nueva.paqueteria || ''} ${nueva.servicio || ''} · $${Number(nueva.costo || 0).toFixed(2)} del saldo de Skydrop · a la clienta se le cobró $${Number(fila.cobro_cliente || 0).toFixed(2)} · la compró ${String(quien).split('@')[0]}.`, 200),
+          url: `index.html#/salida/${fila.asignacion_id}`, para_rol: 'duena',
+        });
+      }
       return json({ envio: nueva, ...(await saldo()) });
     }
 
@@ -410,7 +411,7 @@ Deno.serve(async req => {
     }
 
     if (accion === 'cancelar') {
-      if (rol !== AUTORIZA) throw new Aviso('SOLO_DUENA', 'Solo una Dueña puede cancelar una guía comprada.');
+      if (!AUTORIZA.includes(rol)) throw new Aviso('SOLO_DUENA', 'Solo el Supervisor o una Dueña pueden cancelar una guía comprada.');
       const { data: fila } = await adm.from('envios_skydrop').select('*').eq('id', String(c.envio || '')).maybeSingle();
       if (!fila || fila.estado !== 'comprada' || !fila.envio_id) throw new Aviso('NO_EXISTE', 'No hay una guía comprada que cancelar.');
       const { data: a } = await adm.from('asignaciones').select('estado, guia').eq('id', fila.asignacion_id).maybeSingle();

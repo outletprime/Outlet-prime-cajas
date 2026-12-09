@@ -1734,7 +1734,7 @@ const opcionesPaqueteria = actual => [...PAQUETERIAS, ...(actual && !PAQUETERIAS
   .map(p => `<option ${actual === p ? 'selected' : ''}>${esc(p)}</option>`).join('');
 const PUEDE_LISTA_GUIA = () => ['duena', 'operacion', 'live'].includes(ROL);
 const PUEDE_GUIA_PEGADA = () => ['duena', 'supervisor'].includes(ROL);          // cotizar la guía y marcarla impresa
-const PUEDE_AUTORIZAR_GUIA = () => ROL === 'duena';                             // elegir paquetería y comprar
+const PUEDE_AUTORIZAR_GUIA = () => ['duena', 'supervisor'].includes(ROL);       // elegir paquetería, mandar la cotización y comprar
 const PUEDE_PEGAR_GUIA = () => ['duena', 'supervisor', 'operacion'].includes(ROL);   // marcar la guía pegada
 const PUEDE_ENTREGAR_TIENDA = () => ['duena', 'operacion'].includes(ROL);
 const PUEDE_TEL2 = () => ['duena', 'supervisor'].includes(ROL);           // poner o cambiar el segundo teléfono de una clienta
@@ -1799,7 +1799,7 @@ function htmlSkydrop(a) {
     return `<div class="sky-caja sky-ok">
       <b>Guía comprada en Skydrop</b>
       <p>${esc([e.paqueteria, e.servicio].filter(Boolean).join(' · '))}${e.guia ? ` · Guía <b>${esc(e.guia)}</b>` : ''} · ${dinero(e.costo)}</p>
-      <small>La autorizó ${quienCorto(e.comprada_por)} · ${fechaHora(e.comprada_en)}</small>
+      <small>La compró ${quienCorto(e.comprada_por)} · ${fechaHora(e.comprada_en)}</small>
       ${urlSegura(e.etiqueta_url) ? `<a class="btn btn-primario" href="${esc(e.etiqueta_url)}" target="_blank" rel="noopener">${IC.qr} Abrir la guía para imprimir</a>` : ''}
       ${urlSegura(e.rastreo_url) ? `<a class="btn btn-secundario" href="${esc(e.rastreo_url)}" target="_blank" rel="noopener">${IC.camion} Rastrear el paquete</a>` : ''}
       ${!a.guia_pegada_en && PUEDE_AUTORIZAR_GUIA() ? '<button class="btn btn-mini" type="button" data-sky="cancelar">Cancelar esta guía</button>' : ''}
@@ -1846,23 +1846,23 @@ function htmlSkydrop(a) {
         <b>Esperando el pago de la clienta</b>
         <p><b>${esc(elegida.paqueteria)}</b> · ${tarifaTxt(elegida)} · paquete de ${paqueteTxt(c)}</p>
         <small>La eligió ${quienCorto(c.elegida_por)} · ${fechaHora(c.elegida_en)}</small>
-        <p class="nota">La Dueña le manda la cotización a la clienta. Cuando pague se compra la guía y aparece aquí para imprimir.</p>
+        <p class="nota">El Supervisor le manda la cotización a la clienta. Cuando pague se compra la guía y aparece aquí para imprimir.</p>
         ${corregir}
       </div>`;
     }
     const barata = (c.tarifas || [])[0];
     return `<div class="sky-caja">
-      <b>Cotización enviada a las Dueñas</b>
+      <b>Guía cotizada</b>
       <p>Paquete de <b>${paqueteTxt(c)}</b>${barata ? ` · ${c.tarifas.length} ${c.tarifas.length === 1 ? 'opción' : 'opciones'} desde ${dinero(barata.total)}` : ''}</p>
       <small>Cotizó ${quienCorto(c.cotizada_por)} · ${fechaHora(c.cotizada_en)}</small>
-      <p class="nota">Falta que una Dueña elija la paquetería y autorice la compra. Cuando la guía esté lista para imprimir aparece aquí.</p>
+      <p class="nota">Falta que el Supervisor elija la paquetería y compre la guía. Cuando esté lista para imprimir aparece aquí.</p>
       ${corregir}
     </div>`;
   }
   return `<div class="sky-caja">
     ${c ? '<p class="nota"><b>La cotización venció</b> (los precios duran 24 horas). Hay que cotizar de nuevo.</p>' : ''}
     <a class="btn btn-primario" href="#/guia/${a.id}">${IC.camion} Pesar, medir y cotizar la guía</a>
-    <p class="nota">Escribe el peso y las medidas del paquete. Después una Dueña elige la paquetería y autoriza la compra.</p>
+    <p class="nota">Escribe el peso y las medidas del paquete. Después eliges la paquetería, le mandas la cotización a la clienta y compras la guía cuando pague.</p>
   </div>`;
 }
 function htmlGuia(a, pedidos) {
@@ -1898,7 +1898,7 @@ function htmlGuia(a, pedidos) {
           <button class="btn btn-secundario" type="button" data-guia="recoleccion">${IC.camion} Guía pegada · la recoge la paquetería</button>` : '<p class="nota">Falta que Operación pegue la guía en el paquete.</p>'}
         ${genera ? '<button class="btn btn-mini" type="button" data-guia="quitar-impresa">Todavía no está impresa (deshacer)</button>' : ''}`;
     } else if (!genera) {
-      cuerpo = '<p class="nota">Falta que el Supervisor cotice la guía, que una Dueña la autorice y que se imprima. Te llega un aviso cuando esté lista para pegar.</p>';
+      cuerpo = '<p class="nota">Falta que el Supervisor cotice la guía, la compre y la imprima. Te llega un aviso cuando esté lista para pegar.</p>';
     } else if (paso === 'comprada') {
       cuerpo = `<p class="nota">Imprime la guía y entrégasela a Operación para que la pegue:</p>
         <button class="btn btn-primario" type="button" data-guia="impresa">${IC.qr} Guía impresa · avisar a Operación</button>`;
@@ -1963,7 +1963,7 @@ async function vistaGuiaSkydrop(asigId) {
           ${campo('alto', 'Alto (cm)', 'step="1" min="1" max="200" inputmode="numeric"')}
         </div>
         <button class="btn btn-primario btn-grande" type="submit">Cotizar</button>
-        <p class="nota centro">${PUEDE_AUTORIZAR_GUIA() ? 'Cotizar no cuesta. Después eliges la paquetería.' : 'Cotizar no cuesta. Las Dueñas reciben el aviso para elegir la paquetería y autorizar la compra.'}</p>
+        <p class="nota centro">${PUEDE_AUTORIZAR_GUIA() ? 'Cotizar no cuesta. Después eliges la paquetería.' : 'Cotizar no cuesta. Después el Supervisor elige la paquetería.'}</p>
       </form>
       <div id="sky-resultado"></div>`}`;
   if (faltan.length) return;
@@ -1983,7 +1983,7 @@ async function vistaGuiaSkydrop(asigId) {
     if (!['largo', 'ancho', 'alto'].every(k => d[k] >= 1 && d[k] <= 200)) { toast('Escribe las tres medidas en centímetros.', 'error'); return; }
     const r = await accion(async () => { const x = await store.skydrop('cotizar', { asignacion: a.id, ...d }); D.cargado = 0; await refrescar(true); return x; }, 'Cotizando con las paqueterías…');
     if (!r) return;
-    toast(PUEDE_AUTORIZAR_GUIA() ? 'Cotización lista: elige la paquetería.' : 'Cotización enviada. Se avisó a las Dueñas.');
+    toast(PUEDE_AUTORIZAR_GUIA() ? 'Cotización lista: elige la paquetería.' : 'Cotización lista.');
     ir(`salida/${a.id}`);
   };
 }
@@ -2034,7 +2034,7 @@ function conectarAutorizar(a) {
         <span class="sky-precio">${dinero(t.total)}</span><br>
         <small>${esc(direccion(cl))}</small><br><br>
         Paquete de <b>${paqueteTxt(c)}</b>.<br><br>
-        Se descuentan ${dinero(t.total)} del saldo de Skydrop en cuanto confirmes, y se le avisa al Supervisor para que imprima la guía.`, { titulo: '¿Comprar la guía?', si: 'Sí, ya pagó · comprar guía', no: 'Todavía no' });
+        Se descuentan ${dinero(t.total)} del saldo de Skydrop en cuanto confirmes${ROL === 'supervisor' ? ', y se les avisa a las Dueñas' : ', y se le avisa al Supervisor para que imprima la guía'}.`, { titulo: '¿Comprar la guía?', si: 'Sí, ya pagó · comprar guía', no: 'Todavía no' });
       if (!si) return;
       espera.mostrar('Comprando la guía… no cierres esta pantalla');
       let error = null;
@@ -2042,7 +2042,7 @@ function conectarAutorizar(a) {
       D.cargado = 0;
       await refrescar(true).catch(() => {});
       espera.ocultar();
-      toast(error ? traducirError(error) : 'Guía comprada. Se avisó al Supervisor para que la imprima.', error ? 'error' : 'ok');
+      toast(error ? traducirError(error) : (ROL === 'supervisor' ? 'Guía comprada. Ya la puedes imprimir.' : 'Guía comprada. Se avisó al Supervisor para que la imprima.'), error ? 'error' : 'ok');
       navegar();
     };
   });
