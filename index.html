@@ -807,6 +807,7 @@ function traducirError(err) {
   const m = (err && (err.message || err.error_description)) || String(err);
   if ((err && err.code === '23505') || /duplicate key/i.test(m)) {
     if (/una_clienta_por_caja/.test(m)) return 'Esa caja ya tiene una clienta asignada.';
+    if (/clientas_telefono2_unico/.test(m)) return 'Ese segundo teléfono ya lo tiene otra clienta.';
     if (/clientas_telefono_unico/.test(m)) return 'Ya existe una clienta con ese teléfono (quizá se registró sola por WhatsApp). Búscala y edita sus datos.';
     if (/una_caja_por_clienta/.test(m)) return 'Esa clienta ya tiene una caja asignada.';
     return 'Ese registro ya existe.';
@@ -1736,6 +1737,7 @@ const PUEDE_GUIA_PEGADA = () => ['duena', 'supervisor'].includes(ROL);          
 const PUEDE_AUTORIZAR_GUIA = () => ROL === 'duena';                             // elegir paquetería y comprar
 const PUEDE_PEGAR_GUIA = () => ['duena', 'supervisor', 'operacion'].includes(ROL);   // marcar la guía pegada
 const PUEDE_ENTREGAR_TIENDA = () => ['duena', 'operacion'].includes(ROL);
+const PUEDE_TEL2 = () => ['duena', 'supervisor'].includes(ROL);           // poner o cambiar el segundo teléfono de una clienta
 const PUEDE_JUNTAR = () => ['duena', 'live'].includes(ROL);              // juntar pedidos de varias cajas en un solo envío
 /* Archivo de la guía (imagen o PDF): lo adjunta el Supervisor o una Dueña antes del envío.
  * Si ya está adjunto, quien marca como enviado no necesita tomarle foto. */
@@ -2851,7 +2853,7 @@ function vistaCajaLibre(caja) {
     <div class="lista" id="lista">
       ${lista.map(c => {
         const a = idx.activaClienta(c.id);
-        return `<button class="fila" data-clienta="${c.id}" data-busca="${esc(sinAcentos(`${nombreCompleto(c)} ${c.telefono}`))}">
+        return `<button class="fila" data-clienta="${c.id}" data-busca="${esc(sinAcentos(`${nombreCompleto(c)} ${c.telefono} ${c.telefono2 || ''}`))}">
           <span><b>${esc(nombreCompleto(c))}</b><small>${esc(c.telefono || '')} · ${esc(c.colonia || '')}</small></span>
           ${a ? `<span class="chip">En caja ${esc(idx.activasClienta(c.id).map(x => x.caja).join(', '))}</span>` : '<span class="chip chip-ok">Sin caja</span>'}
         </button>`;
@@ -3102,7 +3104,7 @@ function vistaClientas() {
       ${lista.map(c => {
         const a = idx.activaClienta(c.id);
         const st = a && estadoAsig(a);
-        return `<a class="fila" href="#/clienta/${c.id}" data-busca="${esc(sinAcentos(`${nombreCompleto(c)} ${c.telefono} ${c.colonia} ${c.ciudad}`))}">
+        return `<a class="fila" href="#/clienta/${c.id}" data-busca="${esc(sinAcentos(`${nombreCompleto(c)} ${c.telefono} ${c.telefono2 || ''} ${c.colonia} ${c.ciudad}`))}">
           <span><b>${esc(nombreCompleto(c))}</b><small>${esc(c.telefono || '')} · ${esc([c.colonia, c.ciudad].filter(Boolean).join(', '))}</small></span>
           ${a ? `<span class="chip chip-${st.nivel}">Caja ${esc(idx.activasClienta(c.id).map(x => x.caja).join(', '))}</span>` : ''}
         </a>`;
@@ -3222,6 +3224,7 @@ function vistaClienta(id) {
     ${tarjetaClienta(cl, false)}
     <dl class="datos">
       <dt>Teléfono</dt><dd>${esc(cl.telefono || '—')}</dd>
+      ${cl.telefono2 ? `<dt>Segundo teléfono</dt><dd>${esc(cl.telefono2)}</dd>` : ''}
       <dt>Correo</dt><dd>${esc(cl.correo || '—')}</dd>
       <dt>Fecha de registro</dt><dd>${fechaCorta(cl.fecha_registro) || '—'}</dd>
       <dt>Registró</dt><dd>${esc(cl.creado_por || '—')}</dd>
@@ -3280,6 +3283,9 @@ function formClienta(id, query) {
         ${campo('fecha_registro', 'Fecha de registro', 'type="date"')}
         ${campo('telefono', 'Teléfono *', 'type="tel" inputmode="tel" required placeholder="10 dígitos"')}
       </div>
+      ${PUEDE_TEL2()
+        ? campo('telefono2', 'Segundo teléfono', 'type="tel" inputmode="tel" placeholder="Opcional · 10 dígitos"', '<small class="nota">Es la misma clienta con otro número. Los avisos le llegan a su teléfono principal.</small>')
+        : (c.telefono2 ? `<p class="nota">Segundo teléfono: <b>${esc(c.telefono2)}</b> (lo cambian Dueña o Supervisor)</p>` : '')}
       ${campo('correo', 'Correo electrónico', 'type="email" inputmode="email" autocapitalize="off"')}
       <h3 class="seccion">Domicilio</h3>
       ${campo('calle', 'Calle *', 'required')}
@@ -3332,10 +3338,13 @@ function formClienta(id, query) {
       calle: f.calle.trim(), numero: f.numero.trim(), interior: f.interior.trim(), cp: f.cp.trim(), colonia,
       ciudad: f.ciudad.trim(), estado: f.estado.trim(), referencia: f.referencia.trim(),
     };
+    if (PUEDE_TEL2()) datos.telefono2 = telLimpio(f.telefono2) || null;
     const faltan = [];
     if (!datos.nombre) faltan.push('nombre');
     if (!datos.apellidos) faltan.push('apellidos');
     if (datos.telefono.length !== 10) faltan.push('teléfono a 10 dígitos');
+    if (datos.telefono2 && datos.telefono2.length !== 10) faltan.push('segundo teléfono a 10 dígitos (o déjalo vacío)');
+    if (datos.telefono2 && datos.telefono2 === datos.telefono) faltan.push('un segundo teléfono distinto al principal');
     if (datos.correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(datos.correo)) faltan.push('correo válido');
     if (!datos.calle) faltan.push('calle');
     if (!datos.numero) faltan.push('número');
@@ -3344,12 +3353,14 @@ function formClienta(id, query) {
     if (!datos.ciudad) faltan.push('ciudad');
     if (!datos.estado) faltan.push('estado');
     if (faltan.length) { toast(`Falta: ${faltan.join(', ')}.`, 'error'); return; }
-    const repetida = D.clientas.find(x => x.telefono === datos.telefono && (!editar || x.id !== editar.id));
+    const numeros = [datos.telefono, datos.telefono2].filter(Boolean);
+    const repetida = D.clientas.find(x => (!editar || x.id !== editar.id) && numeros.some(n => n === x.telefono || n === x.telefono2));
     if (repetida) {
+      datos.telefono = numeros.find(n => n === repetida.telefono || n === repetida.telefono2);   // el número que ya existe, para el aviso
       // Una clienta por número de WhatsApp: así Cajas, el bot y el live comparten el mismo registro.
       const ir_a = await modal({
         titulo: 'Teléfono repetido',
-        html: `<p>Ya existe <b>${esc(nombreCompleto(repetida))}</b> con el teléfono ${esc(datos.telefono)}.</p><p class="nota">Cada número de WhatsApp es una sola clienta. Si se registró sola por WhatsApp, completa sus datos en su ficha.</p>`,
+        html: `<p>Ya existe <b>${esc(nombreCompleto(repetida))}</b> con el teléfono ${esc(datos.telefono)}.</p><p class="nota">Cada número de WhatsApp es una sola clienta. Si se registró sola por WhatsApp, completa sus datos en su ficha. Si es la misma persona con dos números, pon el otro como "Segundo teléfono" en una sola ficha.</p>`,
         botones: [{ texto: 'Cancelar', valor: false }, { texto: 'Ver su ficha', valor: true }],
       });
       if (ir_a) ir(`clienta/${repetida.id}`);
@@ -3705,7 +3716,7 @@ function guardarLibro(wb, nombre) {
 function filaClienta(c) {
   const a = idx.activaClienta(c.id);
   return {
-    Nombre: c.nombre, Apellidos: c.apellidos, 'Fecha de registro': c.fecha_registro ? aFecha(c.fecha_registro) : '', Teléfono: c.telefono, Correo: c.correo,
+    Nombre: c.nombre, Apellidos: c.apellidos, 'Fecha de registro': c.fecha_registro ? aFecha(c.fecha_registro) : '', Teléfono: c.telefono, 'Segundo teléfono': c.telefono2 || '', Correo: c.correo,
     Calle: c.calle, Número: c.numero, Interior: c.interior, Colonia: c.colonia, 'C.P.': c.cp, Ciudad: c.ciudad, Estado: c.estado,
     Referencia: c.referencia, 'Caja actual': a ? idx.activasClienta(c.id).map(x => x.caja).join(', ') : '', Registró: c.creado_por,
   };

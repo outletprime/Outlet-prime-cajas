@@ -2058,7 +2058,7 @@ function conectarPrime(raiz) {
     if (tel.length !== 10) { toast('El WhatsApp debe tener 10 dígitos.', 'error'); return; }
     const correo = fm.correo.value.trim().toLowerCase();
     const r = await accion(async () => {
-      const [ya] = await q(sb.from('clientas').select('id,correo').eq('telefono', tel).limit(1));
+      const [ya] = await q(sb.from('clientas').select('id,correo').or(`telefono.eq.${tel},telefono2.eq.${tel}`).limit(1));
       let id;
       if (ya) {
         await q(sb.from('clientas').update({ mayorista: true, ...(correo && !ya.correo ? { correo } : {}) }).eq('id', ya.id).select('id'));
