@@ -519,11 +519,13 @@ class LocalStore {
     if (que === 'quitar-impresa') return this.update('asignaciones', id, { guia_impresa_en: null, guia_impresa_por: null });
     if (que === 'lista') return this.update('asignaciones', id, { estado: 'por_entregar', lista_guia_en: ahora, lista_guia_por: usuario.nombre, lista_para: 'guia' });
     if (que === 'tienda') return this.update('asignaciones', id, { estado: 'por_entregar', lista_guia_en: ahora, lista_guia_por: usuario.nombre, lista_para: 'tienda', paqueteria: null, guia: null });
+    if (que === 'entregada-tienda') (this._firmas = this._firmas || {})[id] = { firma: datos.firma, firmada_en: ahora, entrego: usuario.nombre };
     if (que === 'entregada-tienda') return this.update('asignaciones', id, { estado: 'enviada', enviada_en: ahora, enviada_por: usuario.nombre, paqueteria: 'Recoge en tienda', lista_para: 'tienda', recogida_en: ahora, recogida_por: usuario.nombre, notas_envio: 'Entregada a la clienta en tienda' });
     if (que === 'quitar-tienda' || que === 'quitar-lista') return this.update('asignaciones', id, regresa);
     if (que === 'quitar-pegada') return this.update('asignaciones', id, { guia_pegada_en: null, guia_pegada_por: null, entrega: null });
     return this.update('asignaciones', id, { guia_pegada_en: ahora, guia_pegada_por: usuario.nombre, entrega: que, ...(datos.paqueteria ? { paqueteria: datos.paqueteria } : {}), ...(datos.guia ? { guia: datos.guia } : {}) });
   }
+  async firmaEntrega(id) { return (this._firmas || {})[id] || null; }
   // Skydrop de mentiras para la vista previa: no cotiza ni compra nada de verdad
   async enviosSkydrop() { return this._envios || []; }
   async envioElegir(envio, tarifa) {
@@ -742,13 +744,19 @@ class SupaStore {
     const { error } = que === 'tienda' || que === 'quitar-tienda'
       ? await this.sb.rpc('caja_lista_para_tienda', { p_asignacion: id, p_lista: que === 'tienda', p_usuario: usuario.nombre })
       : que === 'entregada-tienda'
-      ? await this.sb.rpc('caja_entregada_en_tienda', { p_asignacion: id, p_usuario: usuario.nombre })
+      ? await this.sb.rpc('caja_entregada_en_tienda', { p_asignacion: id, p_usuario: usuario.nombre, p_firma: datos.firma || null })
       : que === 'lista' || que === 'quitar-lista'
       ? await this.sb.rpc('caja_lista_para_guia', { p_asignacion: id, p_lista: que === 'lista', p_usuario: usuario.nombre })
       : que === 'impresa' || que === 'quitar-impresa'
       ? await this.sb.rpc('caja_guia_impresa', { p_asignacion: id, p_impresa: que === 'impresa', p_paqueteria: datos.paqueteria || null, p_guia: datos.guia || null, p_usuario: usuario.nombre })
       : await this.sb.rpc('caja_guia_pegada', { p_asignacion: id, p_entrega: que === 'quitar-pegada' ? null : que, p_paqueteria: datos.paqueteria || null, p_guia: datos.guia || null, p_usuario: usuario.nombre });
     if (error) throw error;
+  }
+  // Firma de recibido de la clienta al recoger en tienda (una por entrega)
+  async firmaEntrega(id) {
+    const { data, error } = await this.sb.from('entregas_firmas').select('firma, firmada_en, entrego').eq('asignacion_id', id).maybeSingle();
+    if (error) throw error;
+    return data;
   }
   async adjuntarGuia(id, ruta) {
     const { error } = await this.sb.rpc('caja_guia_adjuntar', { p_asignacion: id, p_ruta: ruta });
@@ -812,6 +820,7 @@ function traducirError(err) {
     if (/una_caja_por_clienta/.test(m)) return 'Esa clienta ya tiene una caja asignada.';
     return 'Ese registro ya existe.';
   }
+  if (/FALTA_FIRMA/.test(m)) return 'Falta la firma de la clienta. Actualiza la app (toca el aviso rojo de versión nueva) e intenta de nuevo.';
   if (/POR_COBRAR/.test(m)) return 'Esta caja tiene una venta privada por cobrar. Una Dueña debe confirmar el pago antes de marcarla para guía, enviarla o entregarla.';
   if (/FALTA_VIDEO/.test(m)) return 'Falta el video de un pedido. Agrégalo antes de enviar o entregar.';
   if (/YA_TIENE_VIDEO/.test(m)) return 'Ese pedido ya tiene video. Si hay que cambiarlo, pídeselo a una Dueña u Operación.';
@@ -929,6 +938,54 @@ function confirmar(msg, { titulo = '¿Confirmas?', si = 'Sí, continuar', no = '
     titulo, html: `<p>${msg}</p>`,
     botones: [{ texto: no, valor: false }, { texto: si, valor: true, clase: peligro ? 'btn-peligro' : 'btn-primario' }],
   }).then(Boolean);
+}
+
+/* La clienta firma con el dedo. Regresa la firma como imagen (texto) o null si se canceló. */
+function pedirFirma(texto, nombre) {
+  let hayTrazo = false, lienzo = null;
+  return modal({
+    titulo: 'Firma de recibido',
+    cerrable: false,
+    html: `<p>${texto}</p>
+      <p class="nota">Pásale el teléfono a <b>${esc(nombre)}</b> para que firme con el dedo en el cuadro blanco.</p>
+      <canvas id="firma-lienzo" width="640" height="300" style="width:100%;height:auto;aspect-ratio:640/300;background:#fff;border:2px dashed #999;border-radius:12px;touch-action:none;display:block;box-sizing:border-box"></canvas>
+      <p style="text-align:center"><button type="button" class="btn btn-mini" id="firma-borrar">Borrar y firmar otra vez</button></p>`,
+    botones: [
+      { texto: 'Cancelar', valor: null },
+      { texto: 'Guardar firma y entregar', antes: () => { if (!hayTrazo) { toast('Falta la firma de la clienta.', 'error'); return false; } }, valor: () => lienzo.toDataURL('image/png') },
+    ],
+    alAbrir: fondo => {
+      lienzo = fondo.querySelector('#firma-lienzo');
+      const g = lienzo.getContext('2d');
+      const limpiar = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, lienzo.width, lienzo.height); hayTrazo = false; largo = 0; };
+      let largo = 0, ultimo = null;
+      g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#111';
+      limpiar();
+      const punto = e => {
+        const c = lienzo.getBoundingClientRect();
+        return { x: (e.clientX - c.left) * lienzo.width / c.width, y: (e.clientY - c.top) * lienzo.height / c.height };
+      };
+      lienzo.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        try { lienzo.setPointerCapture(e.pointerId); } catch (x) { /* sin captura: igual dibuja */ }
+        ultimo = punto(e);
+        g.beginPath(); g.arc(ultimo.x, ultimo.y, 2, 0, Math.PI * 2); g.fillStyle = '#111'; g.fill();
+      });
+      lienzo.addEventListener('pointermove', e => {
+        if (!ultimo) return;
+        e.preventDefault();
+        const q = punto(e);
+        g.beginPath(); g.moveTo(ultimo.x, ultimo.y); g.lineTo(q.x, q.y); g.stroke();
+        largo += Math.hypot(q.x - ultimo.x, q.y - ultimo.y);
+        if (largo > 120) hayTrazo = true;   // un puntito no cuenta como firma
+        ultimo = q;
+      });
+      const soltar = () => { ultimo = null; };
+      lienzo.addEventListener('pointerup', soltar);
+      lienzo.addEventListener('pointercancel', soltar);
+      fondo.querySelector('#firma-borrar').onclick = limpiar;
+    },
+  });
 }
 
 /* Pantalla de espera con barra de progreso. */
@@ -1453,7 +1510,7 @@ function montarShell() {
     </header>
     ${CFG.vistaPrevia ? '<div class="aviso-demo">Vista previa con datos de ejemplo. Lo que hagas aquí se queda solo en este navegador.</div>' : store.modo !== 'nube' ? '<div class="aviso-demo">Modo prueba: los datos solo se guardan en este dispositivo.</div>' : ''}
     ${ROL === 'supervisor' ? '<div class="aviso-demo">Modo monitor: puedes ver todo y editar los datos de las clientas; lo demás no se cambia.</div>' : ''}
-    ${ROL === 'live' ? '<div class="aviso-demo">Operación live: puedes ver las cajas y agregar el video de cada pedido; lo demás no se cambia.</div>' : ''}
+    ${ROL === 'live' ? '<div class="aviso-demo">Operación live: puedes ver las cajas, agregar el video de cada pedido y entregar en tienda con la firma de la clienta; lo demás no se cambia.</div>' : ''}
     <main id="vista"></main>
     <nav class="tabs">
       <a href="#/cajas" data-tab="cajas">${IC.cajas}<span>Cajas</span></a>
@@ -1685,7 +1742,8 @@ async function vistaSalida(asigId) {
   const otras = D.asignaciones.filter(x => x.id !== a.id && x.clienta_id === a.clienta_id && yaSalio(x));
   vista().innerHTML = `
     ${!pend
-      ? `<div class="banner banner-ok">${IC.cajas}<span><b>Entregada a la clienta en tienda.</b><br><small>${fechaHora(a.recogida_en || a.enviada_en)}${a.recogida_por || a.enviada_por ? ` · ${quienCorto(a.recogida_por || a.enviada_por)}` : ''}</small></span></div>`
+      ? `<div class="banner banner-ok">${IC.cajas}<span><b>Entregada a la clienta en tienda.</b><br><small>${fechaHora(a.recogida_en || a.enviada_en)}${a.recogida_por || a.enviada_por ? ` · ${quienCorto(a.recogida_por || a.enviada_por)}` : ''}</small></span></div>
+        ${esDeTienda(a) ? '<div class="acciones"><button class="btn btn-secundario" type="button" data-ver-firma>Ver la firma de recibido</button></div>' : ''}`
       : tienda
       ? `<div class="banner banner-aviso">${IC.cajas}<span><b>Por recoger en tienda.</b> Sus prendas ya no están en la caja ${esc(a.caja)}: están apartadas con su nombre.<br><small>La marcó ${quienCorto(a.lista_guia_por)} · ${fechaHora(a.lista_guia_en)}</small></span></div>`
       : `<div class="banner banner-aviso">${IC.camion}<span><b>Por enviar.</b> Sus prendas ya no están en la caja ${esc(a.caja)}: están empacadas con su nombre.<br><small>Lleva ${estadoAsig(a).dias} ${estadoAsig(a).dias === 1 ? 'día' : 'días'} desde que se le asignó caja</small></span></div>`}
@@ -1701,21 +1759,35 @@ async function vistaSalida(asigId) {
     ${pend && !tienda ? htmlGuia(a, pedidos) : ''}
     ${pend && sinVideo ? `<div class="banner banner-aviso">${IC.video}<span>${faltaVideoTxt(pedidos)}<br><small>Sin video no se puede ${tienda ? 'entregar' : 'enviar'}. Toca "Sin video · Agregar" en el pedido.</small></span></div>` : ''}
     ${pend && tienda ? `<div class="acciones">
-      ${PUEDE_ENTREGAR_TIENDA() ? `<button class="btn btn-primario" data-tienda="entregada">${IC.cajas} Entregada a la clienta en tienda</button>` : '<p class="nota">Cuando la clienta pase por su pedido, una Dueña u Operación lo marca como entregado.</p>'}
+      ${PUEDE_ENTREGAR_TIENDA() ? `<button class="btn btn-primario" data-tienda="entregada">${IC.cajas} Entregada a la clienta en tienda</button>` : '<p class="nota">Cuando la clienta pase por su pedido, una Dueña, Operación u Operación live lo marca como entregado y la clienta firma de recibido.</p>'}
       ${PUEDE_LISTA_GUIA() ? `<button class="btn btn-mini" data-tienda="deshacer">Deshacer: regresar sus prendas a la caja ${esc(a.caja)}</button>` : ''}
     </div>` : ''}
-    ${pend && !tienda && PUEDE_ENTREGAR_TIENDA() ? `<div class="acciones"><a class="btn btn-primario" href="#/enviar/${a.id}">${IC.camion} Marcar como enviado</a></div>` : ''}
+    ${pend && !tienda && PUEDE_MARCAR_ENVIADO() ? `<div class="acciones"><a class="btn btn-primario" href="#/enviar/${a.id}">${IC.camion} Marcar como enviado</a></div>` : ''}
     ${bannerPorCobrar(pedidos)}
     <h3 class="seccion">Pedidos</h3>
     ${pedidos.slice().reverse().map(p => tarjetaPedido(p, false)).join('')}
     ${botonImprimirTodos(a, pedidos)}`;
   conectarPedidos(vista());
   if (pend && !tienda) conectarGuia(a, a.caja);
+  $$('[data-ver-firma]').forEach(b => {
+    b.onclick = async () => {
+      const f = await accion(async () => (await store.firmaEntrega(a.id)) || {}, 'Buscando la firma…');
+      if (!f) return;
+      modal({
+        titulo: 'Firma de recibido',
+        html: f.firma && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(f.firma)
+          ? `<p><b>${esc(nombreCompleto(cl))}</b> firmó de recibido${f.firmada_en ? ` el ${fechaHora(f.firmada_en)}` : ''}${f.entrego ? ` · entregó ${quienCorto(f.entrego)}` : ''}.</p><img src="${f.firma}" alt="Firma de la clienta" style="width:100%;border:1px solid #999;border-radius:12px;background:#fff;box-sizing:border-box">`
+          : '<p>Esta entrega no tiene firma guardada (se entregó antes de que se pidiera la firma).</p>',
+      });
+    };
+  });
   $$('[data-tienda]').forEach(b => {
     b.onclick = async () => {
       if (b.dataset.tienda === 'entregada') {
-        if (!(await confirmar(`¿${esc(nombreCompleto(cl))} ya <b>recogió</b> su pedido?<br><br>Queda como entregado en su historial.`, { titulo: 'Entregada en tienda', si: 'Sí, ya lo recogió' }))) return;
-        const ok = await accion(async () => { await store.guiaCaja(a.id, 'entregada-tienda'); D.cargado = 0; await refrescar(true); return true; }, 'Guardando…');
+        if (sinVideo) { toast('Sin video no se puede entregar. Agrega el video del pedido.', 'error'); return; }
+        const firma = await pedirFirma(`Recibí mi pedido completo: <b>${r.prendas} ${r.prendas === 1 ? 'prenda' : 'prendas'}</b>.`, nombreCompleto(cl));
+        if (!firma) return;
+        const ok = await accion(async () => { await store.guiaCaja(a.id, 'entregada-tienda', { firma }); D.cargado = 0; await refrescar(true); return true; }, 'Guardando…');
         if (ok) { toast('Entregada a la clienta en tienda.'); navegar(); }
       } else {
         if (!(await confirmar(`Sus prendas <b>regresan a la caja ${esc(a.caja)}</b> y deja de estar por recoger en tienda.<br><br>Solo se puede si la caja ${esc(a.caja)} sigue libre.`, { titulo: '¿Deshacer?', si: 'Sí, deshacer' }))) return;
@@ -1736,7 +1808,8 @@ const PUEDE_LISTA_GUIA = () => ['duena', 'operacion', 'live'].includes(ROL);
 const PUEDE_GUIA_PEGADA = () => ['duena', 'supervisor'].includes(ROL);          // cotizar la guía y marcarla impresa
 const PUEDE_AUTORIZAR_GUIA = () => ['duena', 'supervisor'].includes(ROL);       // elegir paquetería, mandar la cotización y comprar
 const PUEDE_PEGAR_GUIA = () => ['duena', 'supervisor', 'operacion'].includes(ROL);   // marcar la guía pegada
-const PUEDE_ENTREGAR_TIENDA = () => ['duena', 'operacion'].includes(ROL);
+const PUEDE_ENTREGAR_TIENDA = () => ['duena', 'operacion', 'live'].includes(ROL);   // entregar en tienda (la clienta firma de recibido)
+const PUEDE_MARCAR_ENVIADO = () => ['duena', 'operacion'].includes(ROL);
 const PUEDE_TEL2 = () => ['duena', 'supervisor'].includes(ROL);           // poner o cambiar el segundo teléfono de una clienta
 const PUEDE_JUNTAR = () => ['duena', 'live'].includes(ROL);              // juntar pedidos de varias cajas en un solo envío
 /* Archivo de la guía (imagen o PDF): lo adjunta el Supervisor o una Dueña antes del envío.
