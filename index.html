@@ -1574,7 +1574,7 @@ async function navegar() {
   if (tab === 'reportes' && ROL === 'operacion') { ir('cajas'); return; }
   // Operación live solo ve las cajas: nada de fichas de clientas, pedidos nuevos, envíos, reportes ni ajustes
   // (si tiene permiso de venta privada, también esas dos pantallas)
-  if (ROL === 'live' && !/^(cajas)?$|^(caja|recoge|salida)\/[^/]+$/.test(path)
+  if (ROL === 'live' && !/^(cajas)?$|^(caja|recoge|salida|juntar)\/[^/]+$/.test(path)
       && !(VENTA_PRIVADA && /^venta$|^clienta\/[^/]+\/venta$/.test(path))) { ir('cajas'); return; }
   const args = path.match(re).slice(1).filter(x => x !== undefined && x !== 'cajas').map(decodeURIComponent);
   $$('.tabs a').forEach(a => a.classList.toggle('activa', a.dataset.tab === tab));
