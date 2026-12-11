@@ -1231,13 +1231,15 @@ function formatoGrabacion() {
   return opciones.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
 }
 const PERFILES_VIDEO = {
-  subida: { maxLado: 1280, bps: 2500000 },   // ~19 MB por minuto
+  subida: { maxLado: 1280, bps: 2500000, velocidad: 1.5, ladoChico: 854 },   // 720 a velocidad 1.5: ~13 MB por minuto grabado
   archivo: { maxLado: 854, bps: 900000 },    // ~7 MB por minuto (pedido ya enviado)
 };
 
 /* fuente: Blob o URL. opciones: { maxBytes, actx (AudioContext compartido), turno (promesa a esperar antes de grabar) } */
 function comprimirVideo(fuente, perfil, onProgress, opciones = {}) {
-  const { maxLado, bps: bpsPerfil } = PERFILES_VIDEO[perfil] || PERFILES_VIDEO.archivo;
+  const pf = PERFILES_VIDEO[perfil] || PERFILES_VIDEO.archivo;
+  let maxLado = pf.maxLado;
+  const bpsPerfil = pf.bps, velocidad = pf.velocidad || 1;
   if (!puedeComprimir()) return Promise.reject(new Error('Este navegador no puede comprimir videos.'));
 
   // Todo lo que requiere el "toque" del usuario se hace aquí, de forma síncrona.
@@ -1271,7 +1273,9 @@ function comprimirVideo(fuente, perfil, onProgress, opciones = {}) {
       if (opciones.turno) await opciones.turno;
       let bps = bpsPerfil;
       if (opciones.maxBytes && isFinite(v.duration) && v.duration > 0) {
-        bps = Math.max(300000, Math.min(bps, (opciones.maxBytes * 8 * 0.85) / v.duration - 64000));
+        const cabe = (opciones.maxBytes * 8 * 0.85) / (v.duration / velocidad) - 64000;
+        if (cabe < 1200000 && pf.ladoChico) maxLado = pf.ladoChico;   // muy largo: baja a 480 para que quepa
+        bps = Math.max(300000, Math.min(bps, cabe));
       }
       const k = Math.min(1, maxLado / Math.max(v.videoWidth, v.videoHeight));
       lienzo.width = Math.round((v.videoWidth * k) / 2) * 2;
@@ -1297,7 +1301,10 @@ function comprimirVideo(fuente, perfil, onProgress, opciones = {}) {
       v.currentTime = 0;
       ctx.drawImage(v, 0, 0, lienzo.width, lienzo.height);
       rec.start(1000);
+      v.defaultPlaybackRate = velocidad;
+      v.playbackRate = velocidad;
       await v.play();
+      if (v.playbackRate !== velocidad) v.playbackRate = velocidad;
       dibujar();
       await new Promise((res, rej) => { v.onended = res; v.onerror = () => rej(new Error('Error al reproducir el video.')); });
       activo = false;
@@ -1319,6 +1326,13 @@ function comprimirVideo(fuente, perfil, onProgress, opciones = {}) {
     }
   })();
 }
+/* Video de un pedido: se guarda a velocidad 1.5 y en 720. Llamar directo desde el toque del botón (iPhone). */
+function prepararVideo(archivo) {
+  if (!puedeComprimir()) return null;
+  return comprimirVideo(archivo, 'subida', x => espera.mostrar('Preparando video…', x), { maxBytes: LIMITE_VIDEO * 0.92 })
+    .catch(e => { if (archivo.size <= LIMITE_VIDEO) { console.error(e); return archivo; } throw e; });
+}
+const NOTA_VIDEO = () => puedeComprimir() ? ' · se guardará a velocidad 1.5 en 720' : '';
 function extensionVideo(blob) {
   const t = blob.type || '';
   if (t.includes('webm')) return 'webm';
@@ -2862,8 +2876,7 @@ async function ponerVideo(p) {
         // Sin "await" antes de comprimir: el iPhone exige que empiece con el toque del botón.
         valor: () => ({
           archivo,
-          compresion: archivo.size > LIMITE_VIDEO
-            ? comprimirVideo(archivo, 'subida', x => espera.mostrar('Comprimiendo video…', x), { maxBytes: LIMITE_VIDEO * 0.92 }) : null,
+          compresion: prepararVideo(archivo),
         }),
       },
     ],
@@ -2875,7 +2888,7 @@ async function ponerVideo(p) {
         archivo = elegido;
         const grande = archivo.size > LIMITE_VIDEO;
         $('#pv-vista', f).innerHTML = `<video class="video-modal" src="${URL.createObjectURL(archivo)}" controls playsinline muted></video>
-          <p class="nota">${mb(archivo.size)} MB${grande ? (puedeComprimir() ? ' · se comprimirá antes de subir' : ' · demasiado grande') : ''}. Si no es el correcto, graba o carga otro.</p>`;
+          <p class="nota">${mb(archivo.size)} MB${grande && !puedeComprimir() ? ' · demasiado grande' : NOTA_VIDEO()}. Si no es el correcto, graba o carga otro.</p>`;
       };
     }),
   });
@@ -2884,8 +2897,8 @@ async function ponerVideo(p) {
   try {
     let blob = r.archivo;
     if (r.compresion) {
-      espera.mostrar('Comprimiendo video…', 0);
-      espera.nota('Tarda lo que dura el video. No cierres la app ni apagues la pantalla.');
+      espera.mostrar('Preparando video…', 0);
+      espera.nota('Se guarda a velocidad 1.5 y en 720. Tarda un poco menos de lo que dura el video. No cierres la app ni apagues la pantalla.');
       blob = await r.compresion;
       espera.nota('');
       if (blob.size > LIMITE_VIDEO) throw new Error(`El video sigue pesando ${mb(blob.size)} MB. Graba uno más corto.`);
@@ -3562,7 +3575,7 @@ function formPedido(id) {
     if (!video) return;
     const grande = video.size > LIMITE_VIDEO;
     $('#video-vista').innerHTML = `<video src="${URL.createObjectURL(video)}" controls playsinline muted></video>
-      <small>${mb(video.size)} MB${grande ? (puedeComprimir() ? ' · se comprimirá antes de subir' : ' · demasiado grande') : ''} · Toca aquí para cambiarlo</small>`;
+      <small>${mb(video.size)} MB${grande && !puedeComprimir() ? ' · demasiado grande' : NOTA_VIDEO()} · Toca aquí para cambiarlo</small>`;
     $('#zona-video').classList.remove('invalido');
   };
   $('#video-vista').addEventListener('click', e => { if (e.target.tagName === 'VIDEO') e.preventDefault(); });
@@ -3578,11 +3591,8 @@ function formPedido(id) {
         .then(ok => { if (ok) guardarPedido(null, null); else $('#zona-video').classList.add('invalido'); });
       return;
     }
-    let compresion = null;
-    if (video.size > LIMITE_VIDEO) {
-      if (!puedeComprimir()) { toast(`El video pesa ${mb(video.size)} MB (máximo ${CFG.limiteVideoMB} MB). Graba uno más corto.`, 'error'); return; }
-      compresion = comprimirVideo(video, 'subida', p => espera.mostrar('Comprimiendo video…', p), { maxBytes: LIMITE_VIDEO * 0.92 });
-    }
+    if (video.size > LIMITE_VIDEO && !puedeComprimir()) { toast(`El video pesa ${mb(video.size)} MB (máximo ${CFG.limiteVideoMB} MB). Graba uno más corto.`, 'error'); return; }
+    const compresion = prepararVideo(video);
     guardarPedido(video, compresion);
 
     async function guardarPedido(archivo, compresionEnCurso) {
@@ -3590,8 +3600,8 @@ function formPedido(id) {
       try {
         let blob = archivo;
         if (compresionEnCurso) {
-          espera.mostrar('Comprimiendo video…', 0);
-          espera.nota('Tarda lo que dura el video. No cierres la app ni apagues la pantalla.');
+          espera.mostrar('Preparando video…', 0);
+          espera.nota('Se guarda a velocidad 1.5 y en 720. Tarda un poco menos de lo que dura el video. No cierres la app ni apagues la pantalla.');
           blob = await compresionEnCurso;
           espera.nota('');
           if (blob.size > LIMITE_VIDEO) throw new Error(`El video sigue pesando ${mb(blob.size)} MB. Graba uno más corto.`);
