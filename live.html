@@ -875,24 +875,22 @@ function barrasDe(clave, JsBarcode) {
   JsBarcode(o, clave, { format: 'CODE128B' });
   return o.encodings.map(e => e.data).join('');
 }
-// Dibuja las etiquetas para el rollo de 4 x 3 pulgadas (una por página): logo arriba, la clave lo más grande
-// que quepa, su código de barras (la misma clave, para el lector) y la indicación para la clienta
+// Dibuja las etiquetas para el rollo de 4 x 3 pulgadas (una por página): la clave lo más grande
+// que quepa y su código de barras (la misma clave, para el lector). Sin frase: en el live no se alcanza a leer
 function pdfEtiquetas(claves, jsPDF, logo, JsBarcode) {
-  const ANCHO = 288, ALTO = 216, LOGO_W = 56.7, LOGO_H = 28.35;   // 4 x 3 pulgadas; logo de 2 cm
+  const ANCHO = 288, ALTO = 216;   // 4 x 3 pulgadas
   const BARRA = 72 * 7 / 203;   // 7 puntos de la Zebra (203 por pulgada) = 0.88 mm: barras parejas, se leen de lejos
-  const BARRAS_H = 62, BARRAS_Y = ALTO - 92, CLAVE_INI = 42, CLAVE_FIN = ALTO - 100;
+  const BARRAS_H = 70, BARRAS_Y = ALTO - 84, CLAVE_INI = 16, CLAVE_FIN = 106;   // clave arriba, barras abajo y aire en medio
   const doc = new jsPDF({ unit: 'pt', format: [ANCHO, ALTO], orientation: 'landscape', compress: true });
   claves.forEach((clave, i) => {
     if (i) doc.addPage([ANCHO, ALTO], 'landscape');
     const cx = ANCHO / 2;
-    doc.addImage(logo, 'PNG', cx - LOGO_W / 2, 9, LOGO_W, LOGO_H, 'logo', 'FAST');
     let tam = 110;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(tam);
     while (doc.getTextWidth(clave) > ANCHO - 34 || 0.718 * tam > CLAVE_FIN - CLAVE_INI) doc.setFontSize(--tam);
-    const libre = CLAVE_FIN - CLAVE_INI - 0.718 * tam;   // espacio que sobra entre el logo y el código de barras
     doc.setTextColor(0);
-    doc.text(clave, cx, CLAVE_FIN - libre / 2, { align: 'center' });
+    doc.text(clave, cx, CLAVE_INI + 0.718 * tam, { align: 'center' });
     const bits = barrasDe(clave, JsBarcode);
     let bx = cx - bits.length * BARRA / 2;
     doc.setFillColor(0);
@@ -902,10 +900,6 @@ function pdfEtiquetas(claves, jsPDF, logo, JsBarcode) {
       if (bits[j] === '1') doc.rect(bx, BARRAS_Y, n * BARRA, BARRAS_H, 'F');
       bx += n * BARRA; j += n;
     }
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(0);   // negro: la Zebra no imprime grises
-    doc.text('Comenta esta clave en el live para apartarla', cx, ALTO - 13, { align: 'center' });
   });
   return doc.output('blob');
 }
