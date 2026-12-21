@@ -87,7 +87,8 @@ const S = { vista: 'cargando', sesion: ls.get('vip_sesion'), tel: ls.get('vip_te
 const token = new URLSearchParams(location.search).get('i');
 
 function salir(aviso) {
-  if (S.sesion) rpc('vip_salir', { p_sesion: S.sesion }).catch(() => {});
+  // Al salir, este teléfono deja de recibir las notificaciones de esta clienta
+  if (S.sesion) { const ses = S.sesion; quitarAvisosDeEsteTelefono(ses).then(() => rpc('vip_salir', { p_sesion: ses })).catch(() => {}); }
   S.sesion = null; S.e = null; S.sub = null; ls.set('vip_sesion', null); clearTimeout(S.timer); clearTimeout(S.timerSub);
   S.vista = 'entrar'; S.error = aviso || ''; pintar();
 }
@@ -101,6 +102,61 @@ async function cargar(silencio) {
   if (!silencio || S.vista !== 'live' || !document.activeElement || document.activeElement.id !== 'cod') pintar();
   clearTimeout(S.timer); S.timer = setTimeout(() => cargar(true), 8000);
 }
+// ---------- Notificaciones al celular ----------
+const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const instalada = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const soportaPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64aBytes = t => { t = t.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(t + '='.repeat((4 - (t.length % 4)) % 4)), c => c.charCodeAt(0)); };
+S.avisos = 'cargando'; S.avisosMsg = null;
+async function estadoAvisos() {
+  if (!soportaPush()) S.avisos = esIOS && !instalada() ? 'instalar' : 'nosoporta';
+  else if (Notification.permission === 'denied') S.avisos = 'bloqueado';
+  else {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && await reg.pushManager.getSubscription();
+      S.avisos = sub && Notification.permission === 'granted' ? 'activo' : 'inactivo';
+      // Se vuelve a registrar por si la clienta entró con otra cuenta en este teléfono
+      if (sub && S.avisos === 'activo' && S.sesion) { const j = sub.toJSON(); rpc('vip_avisos_activar', { p_sesion: S.sesion, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }).catch(() => {}); }
+    } catch (e) { S.avisos = 'inactivo'; }
+  }
+  pintarAvisos();
+}
+async function activarAvisos() {
+  // El permiso se pide primero, directo del toque, como exige el iPhone
+  const permiso = await Notification.requestPermission();
+  if (permiso !== 'granted') throw new Error('No diste permiso. Actívalo en los ajustes de tu teléfono, en Notificaciones.');
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  const { data, error } = await sb.functions.invoke('avisos-vip', { body: { accion: 'llave' } });
+  if (error || !data || !data.llave) throw new Error('No se pudieron activar. Intenta más tarde.');
+  const llave = b64aBytes(data.llave);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const actual = sub.options && sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+    if (actual && (actual.length !== llave.length || actual.some((b, i) => b !== llave[i]))) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave });
+  const j = sub.toJSON();
+  await rpc('vip_avisos_activar', { p_sesion: S.sesion, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+  await rpc('vip_avisos_probar', { p_sesion: S.sesion });
+}
+async function quitarAvisosDeEsteTelefono(ses) {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub && ses) await rpc('vip_avisos_quitar', { p_sesion: ses, p_endpoint: sub.endpoint });
+  } catch (e) { /* no pasa nada */ }
+}
+function pintarAvisos() {
+  const z = $('#zona-avisos'); if (!z) return;
+  const msg = S.avisosMsg ? `<div class="aviso ${S.avisosMsg[0]}">${esc(S.avisosMsg[1])}</div>` : '';
+  z.innerHTML = S.avisos === 'inactivo' ? `<div class="tarjeta"><b>🔔 Notificaciones</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Te avisamos en tu celular cuando ganes una prenda, aunque tengas la app cerrada.</p>${msg}<button class="btn sec" data-a="avisos">Activar notificaciones</button></div>`
+    : S.avisos === 'instalar' ? `<div class="tarjeta"><b>🔔 Notificaciones</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Para recibirlas en iPhone, agrega la app a tu pantalla de inicio: toca <b>Compartir</b> y luego <b>Agregar a inicio</b>. Después ábrela desde ahí.</p></div>`
+    : S.avisos === 'bloqueado' ? `<div class="tarjeta"><b>🔔 Notificaciones bloqueadas</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Para recibirlas, actívalas en los ajustes de tu teléfono, en Notificaciones.</p></div>`
+    : S.avisos === 'activo' && S.avisosMsg ? msg : '';
+}
+
 // Reloj de la subasta: se calcula con los segundos que manda el servidor (no con la hora del teléfono)
 const DUR = 35;
 function reloj() {
@@ -206,13 +262,13 @@ function pintar() {
 
   if (S.vista === 'live') {
     if (!S.videoPuesto || !$('#zona-video')) {
-      m.innerHTML = `<div id="zona-video"></div><div id="zona-pedir"></div>`;
+      m.innerHTML = `<div id="zona-video"></div><div id="zona-pedir"></div><div id="zona-avisos"></div>`;
       S.videoPuesto = false;
     }
     const zv = $('#zona-video');
     if (e.en_vivo && !S.videoPuesto) { zv.innerHTML = `<div class="video"><iframe src="${VIDEO}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`; S.videoPuesto = true; }
     if (!e.en_vivo) { zv.innerHTML = `<div class="fuera"><b style="color:#fff;font-size:18px">Ahorita no hay live</b><br>Cuando empiece, aquí lo ves y apartas tus prendas a ${money(e.precio_vip)}.</div>`; S.videoPuesto = false; }
-    pintarPedir();
+    pintarPedir(); pintarAvisos();
     return;
   }
 
@@ -264,6 +320,13 @@ document.addEventListener('click', async ev => {
     } catch (e) { S.resPuja = ['no', 'No hay conexión. Intenta de nuevo.']; }
     S.pujando = false; await cargarSub(); pintarPedir(); return;
   }
+  const av = ev.target.closest('[data-a="avisos"]');
+  if (av) {
+    av.disabled = true; av.textContent = 'Activando…'; S.avisosMsg = null;
+    try { await activarAvisos(); S.avisos = 'activo'; S.avisosMsg = ['ok', 'Notificaciones activadas. Te mandamos una de prueba.']; }
+    catch (e) { S.avisosMsg = ['no', e.message || 'No se pudieron activar.']; await estadoAvisos(); }
+    pintarAvisos(); return;
+  }
   const a = ev.target.closest('[data-a="envio"]');
   if (a) {
     a.disabled = true;
@@ -284,7 +347,7 @@ document.addEventListener('submit', async ev => {
       const r = await rpc('vip_activar', { p_token: token, p_pin: a });
       if (!r.ok) { S.error = { codigo_debil: 'Ese código es muy fácil de adivinar. Elige otro.', ya_activada: 'Esta invitación ya se usó. Entra con tu WhatsApp y tu código.', invitacion: 'Esta invitación ya no es válida. Pide una nueva.' }[r.motivo] || 'No se pudo.'; if (r.motivo === 'ya_activada') S.vista = 'entrar'; return pintar(); }
       S.sesion = r.sesion; S.tel = r.telefono || ''; ls.set('vip_sesion', r.sesion); ls.set('vip_tel', S.tel);
-      history.replaceState(null, '', location.pathname); S.vista = 'cargando'; pintar(); cargarSub(); await cargar();
+      history.replaceState(null, '', location.pathname); S.vista = 'cargando'; pintar(); cargarSub(); estadoAvisos(); await cargar();
     } catch (e) { S.error = 'No hay conexión. Intenta de nuevo.'; pintar(); }
   }
   if (f.id === 'f-entrar') {
@@ -292,7 +355,7 @@ document.addEventListener('submit', async ev => {
     try {
       const r = await rpc('vip_entrar', { p_telefono: S.tel, p_pin: f.pin.value.trim() });
       if (!r.ok) { S.error = { datos: 'Escribe tu WhatsApp de 10 dígitos y tu código de 6 números.', no_coincide: 'El WhatsApp o el código no coinciden.', muchos: 'Demasiados intentos. Espera 10 minutos.', bloqueada: `Demasiados intentos. Espera ${r.minutos || 15} minutos.` }[r.motivo] || 'No se pudo entrar.'; return pintar(); }
-      S.sesion = r.sesion; ls.set('vip_sesion', r.sesion); ls.set('vip_tel', S.tel); S.vista = 'cargando'; pintar(); cargarSub(); await cargar();
+      S.sesion = r.sesion; ls.set('vip_sesion', r.sesion); ls.set('vip_tel', S.tel); S.vista = 'cargando'; pintar(); cargarSub(); estadoAvisos(); await cargar();
     } catch (e) { S.error = 'No hay conexión. Intenta de nuevo.'; pintar(); }
   }
   if (f.id === 'f-quiero') {
@@ -322,7 +385,7 @@ document.addEventListener('submit', async ev => {
       if (!S.invit.valida && !S.sesion) S.error = 'Esta invitación ya no es válida. Pide una nueva a Outlet Prime.';
     } catch (e) { S.error = 'No hay conexión. Revisa tu internet.'; }
   }
-  if (S.sesion) { cargarSub(); return cargar(); }
+  if (S.sesion) { cargarSub(); estadoAvisos(); return cargar(); }
   S.vista = 'entrar'; pintar();
 })();
 </script>
