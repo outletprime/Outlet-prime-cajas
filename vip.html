@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e0e10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Outlet Prime VIP">
+<meta name="robots" content="noindex">
+<title>Outlet Prime VIP</title>
+<link rel="manifest" href="vip.webmanifest">
+<link rel="apple-touch-icon" href="icons/app-180.png">
+<style>
+/* App para clientas. No usa la sesión del equipo: solo llama a las funciones vip_*. */
+*{box-sizing:border-box}html,body{margin:0;background:#0e0e10}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent}
+.app{max-width:460px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0)}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+.logo{font-weight:900;letter-spacing:.5px;font-size:18px}.logo b{background:#c8102e;padding:1px 6px;border-radius:4px;margin-left:2px}
+.logo i{font-style:normal;color:#ffd54a;font-size:12px;margin-left:6px;border:1px solid #ffd54a;border-radius:10px;padding:1px 7px}
+#quien{font-size:13px;color:#b9b9c0;background:none;border:0;padding:6px}
+main{flex:1;padding:0 16px calc(96px + env(safe-area-inset-bottom,0))}
+h1{font-size:24px;margin:18px 0 6px}p.s{color:#b9b9c0;margin:0 0 16px;font-size:15px;line-height:1.4}
+label{display:block;color:#b9b9c0;font-size:13px;margin:14px 0 6px}
+input.campo{width:100%;height:54px;border-radius:12px;border:1px solid #3a3a42;background:#18181c;color:#fff;font-size:20px;padding:0 14px}
+input.pin{letter-spacing:10px;text-align:center;font-size:26px;font-weight:700}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:700;color:#fff;background:#c8102e;margin:12px 0;font-family:inherit}
+.btn.sec{background:#232329}.btn.chico{padding:10px;font-size:14px;margin:8px 0 0}.btn:disabled{opacity:.45}
+.video{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#000}
+.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.fuera{background:#18181c;border-radius:16px;padding:22px 16px;text-align:center;color:#b9b9c0;line-height:1.5}
+.tarjeta{background:#18181c;border-radius:18px;padding:14px;margin-top:12px}
+.precio{float:right;font-size:18px;font-weight:900}.precio s{color:#77767d;font-size:14px;font-weight:500;margin-right:6px}
+#cod{width:100%;margin-top:10px;height:60px;border-radius:12px;border:2px solid #3a3a42;background:#fff;color:#111;font-size:30px;font-weight:900;text-align:center;letter-spacing:3px;text-transform:uppercase}
+.aviso{border-radius:14px;padding:12px;margin-top:10px;font-weight:700;text-align:center;line-height:1.35}
+.ok{background:#12351f;color:#7be3a0}.no{background:#3a1a1e;color:#ff9aa5}.inf{background:#3a3214;color:#ffd54a}
+nav{position:fixed;bottom:0;left:0;right:0;background:#131316;border-top:1px solid #26262c;padding-bottom:env(safe-area-inset-bottom,0)}
+nav div{max-width:460px;margin:0 auto;display:flex}
+nav button{flex:1;background:none;border:0;color:#8d8c95;padding:10px 0 12px;font-size:12px;font-family:inherit;position:relative}
+nav button.on{color:#fff;font-weight:700}nav span{display:block;font-size:20px}
+nav em{position:absolute;top:4px;left:calc(50% + 8px);background:#c8102e;color:#fff;font-style:normal;font-size:11px;font-weight:800;border-radius:9px;min-width:18px;padding:1px 5px}
+.fila{display:flex;align-items:center;gap:12px;background:#18181c;border-radius:14px;padding:12px;margin:8px 0}
+.fila .t{flex:1;min-width:0}.fila small{color:#b9b9c0}
+.cod{background:#fff;color:#111;border-radius:10px;padding:8px 6px;font-weight:900;font-size:17px;min-width:66px;text-align:center}
+.total{display:flex;justify-content:space-between;font-size:18px;font-weight:800;margin:16px 4px}
+.caja{background:#18181c;border-radius:14px;padding:14px;margin:10px 0;color:#d6d6dc;font-size:14px;line-height:1.5}
+.ceder{background:#232329;color:#ffd54a;border:0;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;font-family:inherit}
+h3{font-size:14px;color:#b9b9c0;margin:20px 4px 4px;text-transform:uppercase;letter-spacing:.5px}
+.sub-precio{font-size:54px;font-weight:900;text-align:center;line-height:1;margin:10px 0 2px}.sub-pie{text-align:center;color:#b9b9c0;font-size:14px}
+.sub-cab{display:flex;align-items:center;justify-content:space-between}.sub-chip{background:#ffd54a;color:#111;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:800}
+.btn.oro{background:#ffd54a;color:#111}
+.reloj{font-size:26px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;margin-top:8px}.reloj.poco{color:#ff6b7a}
+.barra{height:8px;border-radius:6px;background:#2a2a31;overflow:hidden;margin:6px 0 10px}.barra i{display:block;height:100%;background:#ffd54a;width:100%;transition:width .25s linear}.barra.poco i{background:#ff6b7a}
+.centro{text-align:center}.enlace{background:none;border:0;color:#b9b9c0;text-decoration:underline;font-size:14px;padding:10px;font-family:inherit}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><div class="logo">OUTLET<b>PRIME</b><i>VIP</i></div><button id="quien" hidden></button></header>
+  <main id="m"></main>
+  <nav id="nav" hidden><div>
+    <button data-v="live"><span>🔴</span>En vivo</button>
+    <button data-v="carrito"><span>🛍️</span>Mi carrito<em id="cuantas" hidden></em></button>
+    <button data-v="envio"><span>📦</span>Mi envío</button>
+  </div></nav>
+</div>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script>
+'use strict';
+const CFG = window.APP_CONFIG || {};
+// El live de redes se ve aquí mismo (el canal de YouTube de la tienda)
+const VIDEO = 'https://www.youtube.com/embed/live_stream?channel=UCbGf_HJVCE_kYbJm6ucw8pg&autoplay=1&mute=1&playsinline=1';
+const $ = s => document.querySelector(s), m = $('#m');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => '$' + Number(n || 0).toLocaleString('es-MX');
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } },
+};
+// Sesión propia de la app: nunca usa ni toca la sesión del equipo
+const sb = supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'op-vip' } });
+async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
+
+const S = { vista: 'cargando', sesion: ls.get('vip_sesion'), tel: ls.get('vip_tel') || '', e: null, res: null, ocupada: false, invit: null, error: '', timer: null, videoPuesto: false, sub: null, timerSub: null, pujando: false, resPuja: null };
+const token = new URLSearchParams(location.search).get('i');
+
+function salir(aviso) {
+  if (S.sesion) rpc('vip_salir', { p_sesion: S.sesion }).catch(() => {});
+  S.sesion = null; S.e = null; S.sub = null; ls.set('vip_sesion', null); clearTimeout(S.timer); clearTimeout(S.timerSub);
+  S.vista = 'entrar'; S.error = aviso || ''; pintar();
+}
+async function cargar(silencio) {
+  if (!S.sesion) return;
+  try { S.e = await rpc('vip_estado', { p_sesion: S.sesion }); if (S.vista === 'cargando' || S.vista === 'entrar') S.vista = 'live'; }
+  catch (e) {
+    if (/SESION/.test(e.message || '')) return salir('Tu sesión terminó. Entra de nuevo con tu código.');
+    if (!silencio) S.error = 'No hay conexión. Revisa tu internet.';
+  }
+  if (!silencio || S.vista !== 'live' || !document.activeElement || document.activeElement.id !== 'cod') pintar();
+  clearTimeout(S.timer); S.timer = setTimeout(() => cargar(true), 8000);
+}
+// Reloj de la subasta: se calcula con los segundos que manda el servidor (no con la hora del teléfono)
+const DUR = 35;
+function reloj() {
+  const el = document.querySelector('#reloj'); if (!el || !S.fin) return;
+  const seg = Math.max(0, (S.fin - Date.now()) / 1000), n = Math.ceil(seg), poco = seg <= 10;
+  el.textContent = seg > 0 ? `⏱ ${n} s` : 'Cerrando…'; el.classList.toggle('poco', poco);
+  const b = document.querySelector('#barra'); if (b) { b.classList.toggle('poco', poco); b.firstElementChild.style.width = Math.min(100, seg / DUR * 100) + '%'; }
+  const bt = document.querySelector('[data-pujar]'); if (bt && seg <= 0) bt.disabled = true;
+}
+setInterval(reloj, 200);
+async function cargarSub() {
+  clearTimeout(S.timerSub);
+  if (!S.sesion) return;
+  try {
+    const firma = x => JSON.stringify(x, (k, v) => k === 'segundos' ? undefined : v), antes = firma(S.sub);
+    S.sub = await rpc('vip_subasta', { p_sesion: S.sesion });
+    S.fin = S.sub.subasta ? Date.now() + Number(S.sub.subasta.segundos || 0) * 1000 : null;
+    if (S.sub.ultima && S.sub.ultima.ganaste && !(S.e && S.e.carrito.some(x => x.clave === S.sub.ultima.clave))) cargar(true);
+    if (firma(S.sub) !== antes && S.vista === 'live') pintarPedir();
+  } catch (e) { /* se reintenta */ }
+  // En subasta se consulta seguido para que el precio se vea al momento
+  S.timerSub = setTimeout(cargarSub, document.visibilityState !== 'visible' ? 15000 : S.sub && S.sub.modo === 'subasta' ? 1200 : 5000);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.sesion) { cargar(true); cargarSub(); } });
+
+const MENSAJES = {
+  tuya: r => ['ok', `¡Es tuya! ${r.clave} ya está en tu carrito`],
+  ya_tuya: r => ['inf', `${r.clave} ya estaba en tu carrito`],
+  espera: r => ['no', `${r.clave} ya la ganó otra clienta. Quedaste en espera #${r.lugar || 1}`],
+  vendida: r => ['no', `${r.clave} ya se vendió`],
+  limite: () => ['no', 'Ya llegaste al límite de prendas de este live'],
+  no_existe: () => ['no', 'Ese código no existe. Revísalo en la etiqueta'],
+  sin_live: () => ['inf', 'El live todavía no empieza'],
+  despacio: () => ['inf', 'Vas muy rápido. Espera unos segundos'],
+};
+
+function pintarPedir() {
+  setTimeout(reloj, 0);
+  const z = $('#zona-pedir'), e = S.e; if (!z || !e) return;
+  const err = S.error ? `<div class="aviso no">${esc(S.error)}</div>` : '';
+  if (!e.en_vivo) { z.innerHTML = err; return; }
+  const sub = S.sub;
+  if (sub && sub.modo === 'subasta') {
+    const x = sub.subasta, u = sub.ultima;
+    const ult = u ? `<div class="aviso ${u.estado === 'vendida' ? (u.ganaste ? 'ok' : 'inf') : 'inf'}">${u.estado === 'vendida' ? (u.ganaste ? `¡Ganaste la ${esc(u.clave)} en ${money(u.precio)}! Ya está en tu carrito` : `La ${esc(u.clave)} se vendió en ${money(u.precio)}`) : `La subasta de la ${esc(u.clave)} se canceló`}</div>` : '';
+    const rp = S.resPuja ? `<div class="aviso ${S.resPuja[0]}">${esc(S.resPuja[1])}</div>` : '';
+    z.innerHTML = !x ? `<div class="tarjeta"><div class="sub-cab"><b>Subasta</b><span class="sub-chip">EN SUBASTA</span></div>
+        <p class="sub-pie" style="margin:18px 0 6px">Esperando la siguiente prenda…</p></div>${ult}${err}`
+      : `<div class="tarjeta"><div class="sub-cab"><b>Subasta · ${esc(x.clave)}</b><span class="sub-chip">EN SUBASTA</span></div>
+        <div class="sub-precio">${money(x.precio_actual == null ? x.siguiente : x.precio_actual)}</div>
+        <div id="reloj" class="reloj"></div><div id="barra" class="barra"><i></i></div>
+        <div class="sub-pie">${x.precio_actual == null ? 'Precio de salida. Nadie ha pujado' : `${esc(x.pujas)} ${x.pujas === 1 ? 'puja' : 'pujas'}`}</div>
+        ${x.vas_ganando ? `<div class="aviso ok">¡Vas ganando con ${money(x.precio_actual)}!</div>` : (x.participas ? `<div class="aviso no">Te ganaron la puja</div>` : '')}${rp}${err}
+        <button class="btn oro" data-pujar="${esc(x.id)}" data-monto="${esc(x.siguiente)}" ${x.vas_ganando || S.pujando ? 'disabled' : ''}>${x.vas_ganando ? 'Vas ganando' : `Pujar ${money(x.siguiente)}`}</button>
+        <p class="sub-pie">Cada puja sube ${money(x.precio_actual == null ? 10 : x.siguiente - x.precio_actual)}. Cuando el reloj llega a cero, gana la última puja. Si ganas, la prenda queda apartada a ese precio y no se puede cancelar.</p></div>`;
+    return;
+  }
+  if (document.activeElement && document.activeElement.id === 'cod' && !S.res && !S.error && !S.ocupada && $('#f-quiero')) return;
+  const res = S.res ? `<div class="aviso ${S.res[0]}">${esc(S.res[1])}</div>` : '';
+  const valor = $('#cod') ? $('#cod').value : '';
+  z.innerHTML = `<form id="f-quiero" class="tarjeta"><b>Escribe el código de la prenda</b>
+      <span class="precio">${Number(e.precio_redes) > Number(e.precio_vip) ? `<s>${money(e.precio_redes)}</s>` : ''}${money(e.precio_vip)}</span>
+      <input id="cod" name="cod" placeholder="Ej. FC14" maxlength="6" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" value="${esc(valor)}">
+      ${res}${err}<button class="btn" ${S.ocupada ? 'disabled' : ''}>${S.ocupada ? 'Apartando…' : '¡Lo quiero!'}</button></form>`;
+}
+
+function pintar() {
+  setTimeout(reloj, 0);
+  const e = S.e, dentro = !!(S.sesion && e);
+  $('#nav').hidden = !dentro; $('#quien').hidden = !dentro;
+  if (dentro) {
+    $('#quien').textContent = `Hola, ${e.nombre} · Salir`;
+    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === S.vista));
+    const n = e.carrito.length; $('#cuantas').hidden = !n; $('#cuantas').textContent = n;
+  }
+  const err = S.error ? `<div class="aviso no">${esc(S.error)}</div>` : '';
+  if (S.vista !== 'live') S.videoPuesto = false;
+
+  if (S.vista === 'cargando') { m.innerHTML = '<p class="s centro" style="margin-top:40px">Cargando…</p>'; return; }
+
+  if (S.vista === 'invitacion') {
+    m.innerHTML = `<h1>Hola, ${esc(S.invit.nombre)}</h1>
+      <p class="s">Bienvenida a Outlet Prime VIP. Elige un código de 6 dígitos: con él vas a entrar siempre a tu app.</p>
+      <form id="f-activar"><label>Tu código de 6 dígitos</label>
+      <input class="campo pin" name="a" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" required>
+      <label>Escríbelo otra vez</label>
+      <input class="campo pin" name="b" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" required>
+      ${err}<button class="btn">Guardar mi código y entrar</button></form>
+      <p class="s" style="font-size:13px">No lo compartas. Si lo olvidas, pide a Outlet Prime un enlace nuevo.</p>`;
+    return;
+  }
+
+  if (S.vista === 'entrar') {
+    m.innerHTML = `<h1>Bienvenida</h1><p class="s">Tu precio VIP en la app: <b style="color:#ffd54a">$89</b> por prenda.</p>
+      <form id="f-entrar"><label>Tu WhatsApp (10 dígitos)</label>
+      <input class="campo" name="tel" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" value="${esc(S.tel)}" required>
+      <label>Tu código de 6 dígitos</label>
+      <input class="campo pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" required>
+      ${err}<button class="btn">Entrar</button></form>
+      <p class="s centro" style="font-size:13px">¿Primera vez o se te olvidó tu código? Pide tu enlace de invitación a Outlet Prime por WhatsApp.</p>`;
+    return;
+  }
+
+  if (S.vista === 'live') {
+    if (!S.videoPuesto || !$('#zona-video')) {
+      m.innerHTML = `<div id="zona-video"></div><div id="zona-pedir"></div>`;
+      S.videoPuesto = false;
+    }
+    const zv = $('#zona-video');
+    if (e.en_vivo && !S.videoPuesto) { zv.innerHTML = `<div class="video"><iframe src="${VIDEO}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`; S.videoPuesto = true; }
+    if (!e.en_vivo) { zv.innerHTML = `<div class="fuera"><b style="color:#fff;font-size:18px">Ahorita no hay live</b><br>Cuando empiece, aquí lo ves y apartas tus prendas a ${money(e.precio_vip)}.</div>`; S.videoPuesto = false; }
+    pintarPedir();
+    return;
+  }
+
+  if (S.vista === 'carrito') {
+    const total = e.carrito.reduce((n, x) => n + Number(x.precio || 0), 0);
+    m.innerHTML = `<h1>Mi carrito</h1>
+      <p class="s">${e.carrito.length ? `Al terminar el live te llega tu total y los datos para pagar por WhatsApp. Tienes ${esc(e.horas_pago)} horas para pagar.` : 'Aquí aparecen las prendas que apartes.'}</p>${err}
+      ${e.carrito.map(x => `<div class="fila"><div class="cod">${esc(x.clave)}</div><div class="t">Apartada<br><small>${x.puede_ceder ? 'Otra clienta la está esperando' : 'Folio ' + esc(x.folio)}</small></div>
+        ${x.puede_ceder ? `<button class="ceder" data-ceder="${esc(x.id)}" data-clave="${esc(x.clave)}">Cederla</button>` : ''}<b>${money(x.precio)}</b></div>`).join('')}
+      ${e.carrito.length ? `<div class="total"><span>Total (${e.carrito.length} ${e.carrito.length === 1 ? 'prenda' : 'prendas'})</span><span>${money(total)}</span></div>
+        <div class="caja">Una prenda apartada no se puede cancelar. Solo puedes cederla cuando otra clienta la está esperando.</div>` : ''}
+      ${e.espera.length ? `<h3>En espera</h3>${e.espera.map(x => `<div class="fila"><div class="cod">${esc(x.clave)}</div><div class="t">Lugar #${esc(x.lugar)}<br><small>Si se libera, pasa a ti</small></div></div>`).join('')}` : ''}`;
+    return;
+  }
+
+  if (S.vista === 'envio') {
+    const c = e.caja, d = e.domicilio;
+    m.innerHTML = `<h1>Mi envío</h1>${err}` + (!c
+      ? `<div class="caja">Todavía no tienes una caja con prendas pagadas. Cuando pagues tus prendas, aquí podrás pedir tu envío.</div>`
+      : `<p class="s">Tu caja: <b style="color:#fff">${esc(c.caja)}</b>${c.prendas ? ` · ${esc(c.prendas)} ${c.prendas === 1 ? 'prenda pagada' : 'prendas pagadas'}` : ''}</p>
+        ${c.guia ? `<div class="aviso ok">Tu guía ya está lista: ${esc(c.paqueteria || '')} ${esc(c.guia)}</div>`
+        : e.envio ? `<div class="aviso ok">Ya pediste tu envío. El equipo lo cotiza y te manda el precio por WhatsApp.</div>`
+        : `<div class="caja">${d ? `Envío a:<br><b style="color:#fff">${esc(d.linea1)}</b><br>${esc(d.linea2)}` : 'Aún no tenemos tu domicilio. Al pedir tu envío, el equipo te lo pide por WhatsApp.'}</div>
+           <button class="btn" data-a="envio">Pedir mi envío</button>
+           <p class="s centro" style="font-size:13px">El equipo cotiza la paquetería y te manda el precio del envío para que lo pagues.</p>`}`);
+  }
+}
+
+document.addEventListener('click', async ev => {
+  const v = ev.target.closest('nav [data-v]');
+  if (v) { S.vista = v.dataset.v; S.error = ''; pintar(); return; }
+  if (ev.target.closest('#quien')) { if (confirm('¿Salir de tu cuenta en este celular?')) salir(); return; }
+  const ce = ev.target.closest('[data-ceder]');
+  if (ce) {
+    if (!confirm(`¿Ceder la ${ce.dataset.clave} a la clienta que está en espera? Ya no será tuya.`)) return;
+    ce.disabled = true;
+    try { const r = await rpc('vip_ceder', { p_sesion: S.sesion, p_apartado: ce.dataset.ceder }); S.error = r.ok ? '' : 'Ya no se puede ceder esa prenda.'; }
+    catch (e) { S.error = 'No se pudo. Intenta de nuevo.'; }
+    await cargar(); return;
+  }
+  const pj = ev.target.closest('[data-pujar]');
+  if (pj) {
+    if (S.pujando) return;
+    S.pujando = true; S.resPuja = null; pj.disabled = true;
+    try {
+      const r = await rpc('vip_pujar', { p_sesion: S.sesion, p_subasta: pj.dataset.pujar, p_monto: Number(pj.dataset.monto) });
+      S.resPuja = { cambio: ['inf', 'Otra clienta pujó antes que tú. Mira el precio nuevo'], cerrada: ['inf', 'Esa subasta ya se cerró'] }[r.resultado] || null;
+      if (r.resultado === 'ganas' && navigator.vibrate) navigator.vibrate(60);
+    } catch (e) { S.resPuja = ['no', 'No hay conexión. Intenta de nuevo.']; }
+    S.pujando = false; await cargarSub(); pintarPedir(); return;
+  }
+  const a = ev.target.closest('[data-a="envio"]');
+  if (a) {
+    a.disabled = true;
+    try { const r = await rpc('vip_pedir_envio', { p_sesion: S.sesion }); S.error = r.ok ? '' : 'Todavía no tienes una caja para enviar.'; }
+    catch (e) { S.error = 'No se pudo. Intenta de nuevo.'; }
+    await cargar();
+  }
+});
+
+document.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.target; S.error = '';
+  if (f.id === 'f-activar') {
+    const a = f.a.value.trim(), b = f.b.value.trim();
+    if (!/^\d{6}$/.test(a)) { S.error = 'El código debe tener 6 números.'; return pintar(); }
+    if (a !== b) { S.error = 'Los dos códigos no son iguales.'; return pintar(); }
+    try {
+      const r = await rpc('vip_activar', { p_token: token, p_pin: a });
+      if (!r.ok) { S.error = { codigo_debil: 'Ese código es muy fácil de adivinar. Elige otro.', ya_activada: 'Esta invitación ya se usó. Entra con tu WhatsApp y tu código.', invitacion: 'Esta invitación ya no es válida. Pide una nueva.' }[r.motivo] || 'No se pudo.'; if (r.motivo === 'ya_activada') S.vista = 'entrar'; return pintar(); }
+      S.sesion = r.sesion; S.tel = r.telefono || ''; ls.set('vip_sesion', r.sesion); ls.set('vip_tel', S.tel);
+      history.replaceState(null, '', location.pathname); S.vista = 'cargando'; pintar(); cargarSub(); await cargar();
+    } catch (e) { S.error = 'No hay conexión. Intenta de nuevo.'; pintar(); }
+  }
+  if (f.id === 'f-entrar') {
+    S.tel = f.tel.value.replace(/\D/g, '').slice(-10);
+    try {
+      const r = await rpc('vip_entrar', { p_telefono: S.tel, p_pin: f.pin.value.trim() });
+      if (!r.ok) { S.error = { datos: 'Escribe tu WhatsApp de 10 dígitos y tu código de 6 números.', no_coincide: 'El WhatsApp o el código no coinciden.', muchos: 'Demasiados intentos. Espera 10 minutos.', bloqueada: `Demasiados intentos. Espera ${r.minutos || 15} minutos.` }[r.motivo] || 'No se pudo entrar.'; return pintar(); }
+      S.sesion = r.sesion; ls.set('vip_sesion', r.sesion); ls.set('vip_tel', S.tel); S.vista = 'cargando'; pintar(); cargarSub(); await cargar();
+    } catch (e) { S.error = 'No hay conexión. Intenta de nuevo.'; pintar(); }
+  }
+  if (f.id === 'f-quiero') {
+    const cod = f.cod.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!cod || S.ocupada) return;
+    S.ocupada = true; S.res = null; pintar();
+    try {
+      const r = await rpc('vip_quiero', { p_sesion: S.sesion, p_codigo: cod });
+      S.res = (MENSAJES[r.resultado] || MENSAJES.no_existe)(r);
+      if (r.resultado === 'tuya' && navigator.vibrate) navigator.vibrate(80);
+    } catch (e) {
+      if (/SESION/.test(e.message || '')) { S.ocupada = false; return salir('Tu sesión terminó. Entra de nuevo con tu código.'); }
+      S.res = ['no', 'No hay conexión. Intenta de nuevo.'];
+    }
+    S.ocupada = false; if ($('#cod')) $('#cod').value = '';
+    await cargar(); if ($('#cod')) $('#cod').focus();
+  }
+});
+
+(async function iniciar() {
+  pintar();
+  if (token) {
+    try {
+      S.invit = await rpc('vip_invitacion', { p_token: token });
+      if (S.invit.valida && !S.invit.activada) { S.vista = 'invitacion'; return pintar(); }
+      history.replaceState(null, '', location.pathname);
+      if (!S.invit.valida && !S.sesion) S.error = 'Esta invitación ya no es válida. Pide una nueva a Outlet Prime.';
+    } catch (e) { S.error = 'No hay conexión. Revisa tu internet.'; }
+  }
+  if (S.sesion) { cargarSub(); return cargar(); }
+  S.vista = 'entrar'; pintar();
+})();
+</script>
+</body>
+</html>
