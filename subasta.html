@@ -73,8 +73,10 @@ function pintar() {
   if (!e) { m.innerHTML = err || '<p class="s">Cargando…</p>'; return; }
   if (!e.en_vivo) { m.innerHTML = `<div class="tarjeta"><b>Ahorita no hay live</b><p class="s">Inicia el live en el panel y vuelve aquí para elegir precio fijo o subasta.</p></div>${err}<p class="s"><a href="live.html">Ir al panel del live</a></p>`; return; }
   const x = e.subasta, sub = e.modo === 'subasta';
-  m.innerHTML = `<div class="modo"><button data-modo="fijo" class="${sub ? '' : 'on'}">Precio fijo</button><button data-modo="subasta" class="${sub ? 'on sub' : ''}">Subasta</button></div>
-    ${!sub ? `<div class="tarjeta"><b>Modo precio fijo</b><p class="s">Las clientas apartan como siempre: comentan el código en redes o lo escriben en la app.</p></div>`
+  m.innerHTML = `${e.bloqueado ? `<div class="modo"><button disabled class="on ${sub ? 'sub' : ''}">${sub ? 'Este live es de subasta' : 'Este live es de precio fijo'}</button></div>`
+      : `<p class="s" style="margin:0 0 8px">Elige cómo va a ser <b>todo este live</b>. Ya que empiece a venderse no se puede cambiar.</p>
+      <div class="modo"><button data-modo="fijo" class="${sub ? '' : 'on'}">Precio fijo</button><button data-modo="subasta" class="${sub ? 'on sub' : ''}">Subasta</button></div>`}
+    ${!sub ? `<div class="tarjeta"><b>Live de precio fijo</b><p class="s">Las clientas apartan como siempre: comentan el código en redes o lo escriben en la app.${e.bloqueado ? ' Este live ya tiene prendas apartadas, así que ya no puede ser de subasta.' : ''}</p></div>`
     : x ? `<div class="tarjeta"><b>Subasta de la ${esc(x.clave)}</b>
         <div class="precio">${money(x.precio_actual == null ? x.siguiente : x.precio_actual)}</div>
         <div id="reloj" class="reloj"></div><div id="barra" class="barra"><i></i></div>
@@ -98,7 +100,11 @@ async function hacer(fn, args, bien) {
 }
 document.addEventListener('click', ev => {
   const mo = ev.target.closest('[data-modo]');
-  if (mo) return hacer('live_modo', { p_modo: mo.dataset.modo });
+  if (mo) {
+    if (mo.dataset.modo === (S.e && S.e.modo)) return;
+    if (mo.dataset.modo === 'subasta' && !confirm('Todo este live será de subasta: las clientas ya no apartan a precio fijo en la app. ¿Seguro?')) return;
+    return hacer('live_modo', { p_modo: mo.dataset.modo });
+  }
   const c = ev.target.closest('[data-cerrar]');
   if (c && S.e && S.e.subasta) {
     const vender = c.dataset.cerrar === '1';

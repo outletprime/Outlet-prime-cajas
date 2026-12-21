@@ -1652,6 +1652,7 @@ function vistaRedes() {
       <small>${esc(D.live.titulo || '')}${D.live.titulo ? ' · ' : ''}Host: <b>${esc(D.live.host || '—')}</b>${puede.operar() ? ' <button type="button" class="btn-arrep" id="cambiar-host" style="margin:0">Cambiar</button>' : ''}
         · Precio: <b>${dinero(D.live.precio || (D.cfg && D.cfg.precio) || 89)}</b>${puede.operar() ? ' <button type="button" class="btn-arrep" id="cambiar-precio-live" style="margin:0">Corregir</button>' : ''}</small>
       ${TIENE_COMENTARIOS ? '<button type="button" class="btn btn-mini btn-secundario" data-ir="host">Pantalla host</button>' : ''}
+      <a class="btn btn-mini btn-secundario" href="subasta.html" target="_blank" rel="noopener" style="text-decoration:none">Precio fijo o subasta</a>
     </div>
     ${htmlVolumen(apartadas)}
     ${htmlAgente()}
