@@ -52,6 +52,10 @@ h3{font-size:14px;color:#b9b9c0;margin:20px 4px 4px;text-transform:uppercase;let
 .btn.oro{background:#ffd54a;color:#111}
 .reloj{font-size:26px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;margin-top:8px}.reloj.poco{color:#ff6b7a}
 .barra{height:8px;border-radius:6px;background:#2a2a31;overflow:hidden;margin:6px 0 10px}.barra i{display:block;height:100%;background:#ffd54a;width:100%;transition:width .25s linear}.barra.poco i{background:#ff6b7a}
+.resumen{display:flex;gap:10px;margin:6px 0 4px}.resumen div{flex:1;background:#18181c;border-radius:16px;padding:14px 10px;text-align:center;font-size:14px;color:#d6d6dc}
+.resumen b{display:block;font-size:34px;font-weight:900;color:#fff;line-height:1.1}.resumen small{display:block;color:#8d8c95;font-size:12px;margin-top:2px}
+.claves{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.claves span{background:#fff;color:#111;border-radius:8px;padding:4px 8px;font-weight:800;font-size:14px}.claves i{font-style:normal;font-weight:600;color:#666;margin-left:6px;font-size:12px}
+.est{border-radius:10px;padding:9px 10px;font-size:14px;font-weight:600;line-height:1.35}.est.gua{background:#2a2414;color:#ffd54a}.est.env{background:#12351f;color:#7be3a0}.est a{color:#fff}
 .centro{text-align:center}.enlace{background:none;border:0;color:#b9b9c0;text-decoration:underline;font-size:14px;padding:10px;font-family:inherit}
 </style>
 </head>
@@ -62,6 +66,7 @@ h3{font-size:14px;color:#b9b9c0;margin:20px 4px 4px;text-transform:uppercase;let
   <nav id="nav" hidden><div>
     <button data-v="live"><span>🔴</span>En vivo</button>
     <button data-v="carrito"><span>🛍️</span>Mi carrito<em id="cuantas" hidden></em></button>
+    <button data-v="compras"><span>🧾</span>Mis compras</button>
     <button data-v="envio"><span>📦</span>Mi envío</button>
   </div></nav>
 </div>
@@ -94,7 +99,7 @@ function salir(aviso) {
 }
 async function cargar(silencio) {
   if (!S.sesion) return;
-  try { S.e = await rpc('vip_estado', { p_sesion: S.sesion }); if (S.vista === 'cargando' || S.vista === 'entrar') S.vista = 'live'; }
+  try { S.e = await rpc('vip_estado', { p_sesion: S.sesion }); if (S.vista === 'cargando' || S.vista === 'entrar') { S.vista = location.hash === '#compras' ? 'compras' : 'live'; if (S.vista === 'compras') { history.replaceState(null, '', location.pathname); cargarCompras(); } } }
   catch (e) {
     if (/SESION/.test(e.message || '')) return salir('Tu sesión terminó. Entra de nuevo con tu código.');
     if (!silencio) S.error = 'No hay conexión. Revisa tu internet.';
@@ -167,6 +172,12 @@ function reloj() {
   const bt = document.querySelector('[data-pujar]'); if (bt && seg <= 0) bt.disabled = true;
 }
 setInterval(reloj, 200);
+async function cargarCompras() {
+  if (!S.sesion) return;
+  try { S.compras = await rpc('vip_compras', { p_sesion: S.sesion }); S.error = ''; }
+  catch (e) { if (S.vista === 'compras') S.error = 'No se pudieron cargar tus compras. Revisa tu conexión.'; }
+  if (S.vista === 'compras') pintar();
+}
 async function cargarSub() {
   clearTimeout(S.timerSub);
   if (!S.sesion) return;
@@ -284,6 +295,23 @@ function pintar() {
     return;
   }
 
+  if (S.vista === 'compras') {
+    const c = S.compras;
+    const cuando = f => f ? new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const estado = p => p.estado === 'enviada' ? `<div class="est env">📦 Enviado el ${esc(cuando(p.enviada_en))}${p.guia ? `<br>${esc(p.paqueteria || 'Paquetería')} · guía ${esc(p.guia)}` : ''}${p.rastreo ? ` · <a href="${esc(p.rastreo)}" target="_blank" rel="noopener">Rastrear</a>` : ''}</div>`
+      : p.estado === 'entregada' ? `<div class="est env">✅ Entregado en tienda el ${esc(cuando(p.enviada_en))}</div>`
+      : p.estado === 'en_caja' ? `<div class="est gua">🗃️ Guardado en tu caja${p.caja ? ' ' + esc(p.caja) : ''}${p.en_caja_en ? ' desde el ' + esc(cuando(p.en_caja_en)) : ''} · en espera de envío</div>`
+      : `<div class="est gua">✔️ Pagado · lo estamos guardando en tu caja</div>`;
+    m.innerHTML = `<h1>Mis compras</h1>${err}` + (!c ? '<p class="s">Cargando…</p>'
+      : `<div class="resumen"><div><b>${esc(c.guardadas)}</b>${c.guardadas === 1 ? 'prenda guardada' : 'prendas guardadas'}<small>con nosotros, en espera de envío${c.caja ? ' · caja ' + esc(c.caja) : ''}</small></div><div><b>${esc(c.enviadas)}</b>${c.enviadas === 1 ? 'prenda enviada' : 'prendas enviadas'}<small>o entregadas</small></div></div>
+        ${c.guardadas > 0 ? `<button class="btn sec chico" data-ir-envio="1">Pedir el envío de mis prendas guardadas</button>` : ''}
+        ${!c.pedidos.length ? `<div class="caja" style="margin-top:14px">Aquí vas a ver cada compra que pagues, con sus claves y en qué va.</div>`
+          : c.pedidos.map(p => `<div class="tarjeta"><div class="sub-cab"><b>Pedido ${esc(p.folio)}</b><span class="s" style="margin:0;font-size:13px">Pagado el ${esc(cuando(p.pagada_en))}</span></div>
+            <div class="claves">${(p.claves || []).map(k => `<span>${esc(k.clave)}<i>${money(k.precio)}</i></span>`).join('')}</div>
+            <div class="sub-cab" style="margin:8px 0 6px"><span class="s" style="margin:0">${(p.claves || []).length} ${(p.claves || []).length === 1 ? 'prenda' : 'prendas'}</span><b>${money(p.total)}</b></div>
+            ${estado(p)}</div>`).join('')}`);
+    return;
+  }
   if (S.vista === 'envio') {
     const c = e.caja, d = e.domicilio;
     m.innerHTML = `<h1>Mi envío</h1>${err}` + (!c
@@ -299,7 +327,8 @@ function pintar() {
 
 document.addEventListener('click', async ev => {
   const v = ev.target.closest('nav [data-v]');
-  if (v) { S.vista = v.dataset.v; S.error = ''; pintar(); return; }
+  if (v) { S.vista = v.dataset.v; S.error = ''; pintar(); if (S.vista === 'compras') cargarCompras(); return; }
+  if (ev.target.closest('[data-ir-envio]')) { S.vista = 'envio'; S.error = ''; pintar(); return; }
   if (ev.target.closest('#quien')) { if (confirm('¿Salir de tu cuenta en este celular?')) salir(); return; }
   const ce = ev.target.closest('[data-ceder]');
   if (ce) {
