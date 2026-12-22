@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0e0e10">
+<script>
+// Tema por hora de Guadalajara: de 6 de la mañana a 6 de la tarde, claro; el resto, oscuro. (?tema=dia o ?tema=noche solo para probar)
+(function tema() {
+  var q = /[?&]tema=(dia|noche)/.exec(location.search), h;
+  try { h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', hour: 'numeric', hourCycle: 'h23' }).format(new Date())); } catch (e) { h = new Date().getHours(); }
+  var dia = q ? q[1] === 'dia' : (h >= 6 && h < 18);
+  document.documentElement.classList.toggle('dia', dia);
+  var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dia ? '#111111' : '#0e0e10';
+  if (!q) setTimeout(tema, 60000);
+})();
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Outlet Prime VIP">
@@ -13,50 +24,62 @@
 <link rel="apple-touch-icon" href="icons/app-180.png">
 <style>
 /* App para clientas. No usa la sesión del equipo: solo llama a las funciones vip_*. */
-*{box-sizing:border-box}html,body{margin:0;background:#0e0e10}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent}
+/* Dos temas según la hora (Guadalajara): de noche 70% negro, de día 70% blanco. Siempre negro, blanco y rojo. */
+:root{--f:#0e0e10;--t:#fff;--t2:#b9b9c0;--t3:#8d8c95;--s:#fff;--st:#111;--st2:#6b6a72;--c:#18181c;--c2:#2a2a31;--l:#3a3a42;--nav:#131316;--sb:#dddbd7}
+:root.dia{--f:#fff;--t:#111;--t2:#55545c;--t3:#77767d;--s:#111;--st:#fff;--st2:#b9b9c0;--c:#f1f0ed;--c2:#e6e4e0;--l:#cfcdc8;--nav:#fff;--sb:#3a3a42}
+*{box-sizing:border-box}html,body{margin:0;background:var(--f)}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--t);-webkit-tap-highlight-color:transparent}
 .app{max-width:460px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0)}
-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
-.logo{font-weight:900;letter-spacing:.5px;font-size:18px}.logo b{background:#c8102e;padding:1px 6px;border-radius:4px;margin-left:2px}
-.logo i{font-style:normal;color:#ffd54a;font-size:12px;margin-left:6px;border:1px solid #ffd54a;border-radius:10px;padding:1px 7px}
-#quien{font-size:13px;color:#b9b9c0;background:none;border:0;padding:6px}
-main{flex:1;padding:0 16px calc(96px + env(safe-area-inset-bottom,0))}
-h1{font-size:24px;margin:18px 0 6px}p.s{color:#b9b9c0;margin:0 0 16px;font-size:15px;line-height:1.4}
-label{display:block;color:#b9b9c0;font-size:13px;margin:14px 0 6px}
-input.campo{width:100%;height:54px;border-radius:12px;border:1px solid #3a3a42;background:#18181c;color:#fff;font-size:20px;padding:0 14px}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--s);color:var(--st)}
+.logo{font-weight:900;letter-spacing:.5px;font-size:18px}.logo b{background:#c8102e;color:#fff;padding:1px 6px;border-radius:4px;margin-left:2px}
+.logo i{font-style:normal;color:var(--st);font-size:12px;margin-left:6px;border:1.5px solid var(--st);border-radius:10px;padding:1px 7px}
+#quien{font-size:13px;color:var(--st2);background:none;border:0;padding:6px}
+main{flex:1;padding:14px 16px calc(96px + env(safe-area-inset-bottom,0))}
+h1{font-size:24px;margin:6px 0 8px}p.s{color:var(--t2);margin:0 0 16px;font-size:15px;line-height:1.4}
+label{display:block;color:var(--t2);font-size:13px;margin:14px 0 6px}
+input.campo{width:100%;height:62px;border-radius:12px;border:0;background:var(--s);color:var(--st);font-size:20px;padding:0 14px}
 input.pin{letter-spacing:10px;text-align:center;font-size:26px;font-weight:700}
 .btn{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:700;color:#fff;background:#c8102e;margin:12px 0;font-family:inherit}
-.btn.sec{background:#232329}.btn.chico{padding:10px;font-size:14px;margin:8px 0 0}.btn:disabled{opacity:.45}
+.btn.sec{background:var(--c2);color:var(--t)}.btn.chico{padding:10px;font-size:14px;margin:8px 0 0}.btn:disabled{opacity:.45}
 .video{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#000}
 .video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.fuera{background:#18181c;border-radius:16px;padding:22px 16px;text-align:center;color:#b9b9c0;line-height:1.5}
-.tarjeta{background:#18181c;border-radius:18px;padding:14px;margin-top:12px}
-.precio{float:right;font-size:18px;font-weight:900}.precio s{color:#77767d;font-size:14px;font-weight:500;margin-right:6px}
-#cod{width:100%;margin-top:10px;height:60px;border-radius:12px;border:2px solid #3a3a42;background:#fff;color:#111;font-size:30px;font-weight:900;text-align:center;letter-spacing:3px;text-transform:uppercase}
+.fuera{border-radius:16px;padding:22px 16px;text-align:center;line-height:1.5}
+.tarjeta{background:var(--c);border-radius:18px;padding:14px;margin-top:12px}
+.tarjeta.blanca,.fuera{background:var(--s);color:var(--st)}.blanca .sub-pie,.blanca .sub-est,.blanca .sub-est span{color:var(--st2)}.blanca .btn.sec{background:var(--f);color:var(--t)}
+.precio{float:right;font-size:18px;font-weight:900}.precio s{color:var(--st2);font-size:14px;font-weight:500;margin-right:6px}
+#cod{width:100%;margin-top:10px;height:60px;border-radius:12px;border:2px solid var(--st);background:#fff;color:#111;font-size:30px;font-weight:900;text-align:center;letter-spacing:3px;text-transform:uppercase}
 .aviso{border-radius:14px;padding:12px;margin-top:10px;font-weight:700;text-align:center;line-height:1.35}
-.ok{background:#12351f;color:#7be3a0}.no{background:#3a1a1e;color:#ff9aa5}.inf{background:#3a3214;color:#ffd54a}
-nav{position:fixed;bottom:0;left:0;right:0;background:#131316;border-top:1px solid #26262c;padding-bottom:env(safe-area-inset-bottom,0)}
+.ok{background:#c8102e;color:#fff}.no{background:var(--c2);color:var(--t);border-left:5px solid #c8102e}.inf{background:var(--c2);color:var(--t)}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--nav);border-top:1px solid var(--l);padding-bottom:env(safe-area-inset-bottom,0)}
 nav div{max-width:460px;margin:0 auto;display:flex}
-nav button{flex:1;background:none;border:0;color:#8d8c95;padding:10px 0 12px;font-size:12px;font-family:inherit;position:relative}
-nav button.on{color:#fff;font-weight:700}nav span{display:block;font-size:20px}
+nav button{flex:1;min-width:0;white-space:nowrap;background:none;border:0;color:var(--t3);padding:10px 0 12px;font-size:11.5px;font-family:inherit;position:relative}
+nav button.on{color:var(--t);font-weight:700}nav svg{display:block;width:22px;height:22px;margin:0 auto 3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}nav button.on svg{color:#c8102e}
 nav em{position:absolute;top:4px;left:calc(50% + 8px);background:#c8102e;color:#fff;font-style:normal;font-size:11px;font-weight:800;border-radius:9px;min-width:18px;padding:1px 5px}
-.fila{display:flex;align-items:center;gap:12px;background:#18181c;border-radius:14px;padding:12px;margin:8px 0}
-.fila .t{flex:1;min-width:0}.fila small{color:#b9b9c0}
-.cod{background:#fff;color:#111;border-radius:10px;padding:8px 6px;font-weight:900;font-size:17px;min-width:66px;text-align:center}
-.total{display:flex;justify-content:space-between;font-size:18px;font-weight:800;margin:16px 4px}
-.caja{background:#18181c;border-radius:14px;padding:14px;margin:10px 0;color:#d6d6dc;font-size:14px;line-height:1.5}
-.ceder{background:#232329;color:#ffd54a;border:0;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;font-family:inherit}
-h3{font-size:14px;color:#b9b9c0;margin:20px 4px 4px;text-transform:uppercase;letter-spacing:.5px}
-.sub-precio{font-size:54px;font-weight:900;text-align:center;line-height:1;margin:10px 0 2px}.sub-pie{text-align:center;color:#b9b9c0;font-size:14px}
-.sub-cab{display:flex;align-items:center;justify-content:space-between}.sub-chip{background:#ffd54a;color:#111;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:800}
-.btn.oro{background:#ffd54a;color:#111}
-.reloj{font-size:26px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;margin-top:8px}.reloj.poco{color:#ff6b7a}
-.barra{height:8px;border-radius:6px;background:#2a2a31;overflow:hidden;margin:6px 0 10px}.barra i{display:block;height:100%;background:#ffd54a;width:100%;transition:width .25s linear}.barra.poco i{background:#ff6b7a}
-.resumen{display:flex;gap:10px;margin:6px 0 4px}.resumen div{flex:1;background:#18181c;border-radius:16px;padding:14px 10px;text-align:center;font-size:14px;color:#d6d6dc}
-.resumen b{display:block;font-size:34px;font-weight:900;color:#fff;line-height:1.1}.resumen small{display:block;color:#8d8c95;font-size:12px;margin-top:2px}
-.claves{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.claves span{background:#fff;color:#111;border-radius:8px;padding:4px 8px;font-weight:800;font-size:14px}.claves i{font-style:normal;font-weight:600;color:#666;margin-left:6px;font-size:12px}
-.est{border-radius:10px;padding:9px 10px;font-size:14px;font-weight:600;line-height:1.35}.est.gua{background:#2a2414;color:#ffd54a}.est.env{background:#12351f;color:#7be3a0}.est a{color:#fff}
-.centro{text-align:center}.enlace{background:none;border:0;color:#b9b9c0;text-decoration:underline;font-size:14px;padding:10px;font-family:inherit}
+.fila{display:flex;align-items:center;gap:12px;background:var(--s);color:var(--st);border-radius:14px;padding:12px;margin:8px 0}
+.fila .t{flex:1;min-width:0}.fila small{color:var(--st2)}
+.cod{background:var(--f);color:var(--t);border-radius:10px;padding:8px 6px;font-weight:900;font-size:17px;min-width:66px;text-align:center}
+.total{display:flex;justify-content:space-between;font-size:18px;font-weight:800;margin:12px 0;background:#c8102e;color:#fff;border-radius:14px;padding:14px}
+.caja.blanca{background:var(--s);color:var(--st);font-size:15px}
+.caja{background:var(--c);border-radius:14px;padding:14px;margin:10px 0;color:var(--t2);font-size:14px;line-height:1.5}
+.ceder{background:#c8102e;color:#fff;border:0;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;font-family:inherit}
+h3{font-size:14px;color:var(--t2);margin:20px 4px 4px;text-transform:uppercase;letter-spacing:.5px}
+.sub-fila{display:flex;align-items:center;justify-content:space-between;margin:8px 2px 0}.sub-precio{font-size:50px;font-weight:900;line-height:1}
+.sub-est{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:800;color:var(--t2);min-height:20px}.sub-est.ok{color:var(--st);background:none}.sub-est.no{color:#c8102e;background:none;border:0}.sub-est span{font-weight:500;color:var(--t3);font-size:13px;margin-left:auto}
+.tarjeta .btn.oro{margin:8px 0 10px}.sub-pie{text-align:center;color:var(--t2);font-size:14px}
+.sub-cab{display:flex;align-items:center;justify-content:space-between}.sub-chip{background:#c8102e;color:#fff;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:800}
+.btn.oro{background:#c8102e;color:#fff}
+.reloj{font-size:30px;font-weight:900;text-align:right;font-variant-numeric:tabular-nums}.reloj.poco{color:#c8102e}
+.barra{height:8px;border-radius:6px;background:var(--sb);overflow:hidden;margin:8px 0 8px}.barra i{display:block;height:100%;background:var(--st);width:100%;transition:width .25s linear}.barra.poco i{background:#c8102e}
+.resumen{display:flex;gap:10px;margin:6px 0 4px}.resumen div{flex:1;background:var(--s);border-radius:16px;padding:14px 10px;text-align:center;font-size:14px;color:var(--st)}
+.resumen b{display:block;font-size:34px;font-weight:900;color:var(--st);line-height:1.1}.resumen small{display:block;color:var(--st2);font-size:12px;margin-top:2px}
+.claves{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.claves span{background:var(--s);color:var(--st);border-radius:8px;padding:4px 8px;font-weight:800;font-size:14px}.claves i{font-style:normal;font-weight:600;color:var(--st2);margin-left:6px;font-size:12px}
+.est{border-radius:10px;padding:9px 10px;font-size:14px;font-weight:600;line-height:1.35}.est.gua{background:var(--c2);color:var(--t)}.est.env{background:var(--c2);color:var(--t);border-left:4px solid #c8102e}.est a{color:var(--t)}
+@media (max-height:600px){.video{aspect-ratio:auto;height:30vh}.video iframe{height:100%}header{padding-top:6px;padding-bottom:6px}}
+.saldo{background:var(--s);color:var(--st);border-radius:20px;padding:18px 18px 16px;margin-top:6px}.saldo small{display:block;color:var(--st2);font-size:14px;font-weight:600}.saldo b{display:block;font-size:46px;font-weight:900;line-height:1.1}.saldo i{display:block;font-style:normal;font-size:13px;color:var(--st2);margin-top:4px}
+.sellos{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0 10px}.sellos span{aspect-ratio:1;border-radius:50%;border:2px dashed var(--l);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:var(--t3)}.sellos span.si{border:0;background:#c8102e;color:#fff;font-size:22px}.sellos span.regalo{border:2px solid var(--t);color:var(--t);font-size:9px;letter-spacing:.3px}.cuenta{background:var(--s);color:var(--st);border-radius:8px;padding:2px 9px;font-size:12px;font-weight:800}
+.montos{display:flex;gap:8px;margin-top:10px}.montos button{flex:1;height:44px;border-radius:12px;border:1px solid var(--l);background:var(--c2);color:var(--t);font-size:16px;font-weight:700;font-family:inherit}
+.mov{display:flex;justify-content:space-between;gap:10px;padding:10px 2px;border-bottom:1px solid var(--l);font-size:15px}.mov small{display:block;color:var(--t3);font-size:12px}.mov b.mas{color:var(--t)}.mov b.pen{color:var(--t2);font-weight:600}
+.centro{text-align:center}.enlace{background:none;border:0;color:var(--t2);text-decoration:underline;font-size:14px;padding:10px;font-family:inherit}
 </style>
 </head>
 <body>
@@ -64,10 +87,11 @@ h3{font-size:14px;color:#b9b9c0;margin:20px 4px 4px;text-transform:uppercase;let
   <header><div class="logo">OUTLET<b>PRIME</b><i>VIP</i></div><button id="quien" hidden></button></header>
   <main id="m"></main>
   <nav id="nav" hidden><div>
-    <button data-v="live"><span>🔴</span>En vivo</button>
-    <button data-v="carrito"><span>🛍️</span>Mi carrito<em id="cuantas" hidden></em></button>
-    <button data-v="compras"><span>🧾</span>Mis compras</button>
-    <button data-v="envio"><span>📦</span>Mi envío</button>
+    <button data-v="live"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>En vivo</button>
+    <button data-v="carrito"><svg viewBox="0 0 24 24"><path d="M5.5 8h13l-1 12h-11z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>Mi carrito<em id="cuantas" hidden></em></button>
+    <button data-v="compras"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Mis compras</button>
+    <button data-v="envio"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg>Mi envío</button>
+    <button data-v="billetera"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M15 12.5h6"/><circle cx="16" cy="12.5" r=".6" fill="currentColor"/></svg>Billetera</button>
   </div></nav>
 </div>
 <script src="config.js"></script>
@@ -156,9 +180,9 @@ async function quitarAvisosDeEsteTelefono(ses) {
 function pintarAvisos() {
   const z = $('#zona-avisos'); if (!z) return;
   const msg = S.avisosMsg ? `<div class="aviso ${S.avisosMsg[0]}">${esc(S.avisosMsg[1])}</div>` : '';
-  z.innerHTML = S.avisos === 'inactivo' ? `<div class="tarjeta"><b>🔔 Notificaciones</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Te avisamos en tu celular cuando ganes una prenda, aunque tengas la app cerrada.</p>${msg}<button class="btn sec" data-a="avisos">Activar notificaciones</button></div>`
-    : S.avisos === 'instalar' ? `<div class="tarjeta"><b>🔔 Notificaciones</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Para recibirlas en iPhone, agrega la app a tu pantalla de inicio: toca <b>Compartir</b> y luego <b>Agregar a inicio</b>. Después ábrela desde ahí.</p></div>`
-    : S.avisos === 'bloqueado' ? `<div class="tarjeta"><b>🔔 Notificaciones bloqueadas</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Para recibirlas, actívalas en los ajustes de tu teléfono, en Notificaciones.</p></div>`
+  z.innerHTML = S.avisos === 'inactivo' ? `<div class="tarjeta"><b>Notificaciones</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Te avisamos en tu celular cuando ganes una prenda, aunque tengas la app cerrada.</p>${msg}<button class="btn" data-a="avisos">Activar notificaciones</button></div>`
+    : S.avisos === 'instalar' ? `<div class="tarjeta"><b>Notificaciones</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Para recibirlas en iPhone, agrega la app a tu pantalla de inicio: toca <b>Compartir</b> y luego <b>Agregar a inicio</b>. Después ábrela desde ahí.</p></div>`
+    : S.avisos === 'bloqueado' ? `<div class="tarjeta"><b>Notificaciones bloqueadas</b><p class="sub-pie" style="text-align:left;margin:4px 0 0">Para recibirlas, actívalas en los ajustes de tu teléfono, en Notificaciones.</p></div>`
     : S.avisos === 'activo' && S.avisosMsg ? msg : '';
 }
 
@@ -167,7 +191,7 @@ const DUR = 35;
 function reloj() {
   const el = document.querySelector('#reloj'); if (!el || !S.fin) return;
   const seg = Math.max(0, (S.fin - Date.now()) / 1000), n = Math.ceil(seg), poco = seg <= 10;
-  el.textContent = seg > 0 ? `⏱ ${n} s` : 'Cerrando…'; el.classList.toggle('poco', poco);
+  el.textContent = seg > 0 ? `${n} s` : 'Cerrando…'; el.classList.toggle('poco', poco);
   const b = document.querySelector('#barra'); if (b) { b.classList.toggle('poco', poco); b.firstElementChild.style.width = Math.min(100, seg / DUR * 100) + '%'; }
   const bt = document.querySelector('[data-pujar]'); if (bt && seg <= 0) bt.disabled = true;
 }
@@ -177,6 +201,12 @@ async function cargarCompras() {
   try { S.compras = await rpc('vip_compras', { p_sesion: S.sesion }); S.error = ''; }
   catch (e) { if (S.vista === 'compras') S.error = 'No se pudieron cargar tus compras. Revisa tu conexión.'; }
   if (S.vista === 'compras') pintar();
+}
+async function cargarBilletera() {
+  if (!S.sesion) return;
+  try { S.bill = await rpc('vip_billetera', { p_sesion: S.sesion }); S.error = ''; }
+  catch (e) { if (S.vista === 'billetera') S.error = 'No se pudo cargar tu billetera. Revisa tu conexión.'; }
+  if (S.vista === 'billetera') pintar();
 }
 async function cargarSub() {
   clearTimeout(S.timerSub);
@@ -214,21 +244,21 @@ function pintarPedir() {
     const x = sub.subasta, u = sub.ultima;
     const ult = u ? `<div class="aviso ${u.estado === 'vendida' ? (u.ganaste ? 'ok' : 'inf') : 'inf'}">${u.estado === 'vendida' ? (u.ganaste ? `¡Ganaste la ${esc(u.clave)} en ${money(u.precio)}! Ya está en tu carrito` : `La ${esc(u.clave)} se vendió en ${money(u.precio)}`) : `La subasta de la ${esc(u.clave)} se canceló`}</div>` : '';
     const rp = S.resPuja ? `<div class="aviso ${S.resPuja[0]}">${esc(S.resPuja[1])}</div>` : '';
-    z.innerHTML = !x ? `<div class="tarjeta"><div class="sub-cab"><b>Subasta</b><span class="sub-chip">EN SUBASTA</span></div>
+    z.innerHTML = !x ? `<div class="tarjeta blanca"><div class="sub-cab"><b>Subasta</b><span class="sub-chip">EN SUBASTA</span></div>
         <p class="sub-pie" style="margin:18px 0 6px">Esperando la siguiente prenda…</p></div>${ult}${err}`
-      : `<div class="tarjeta"><div class="sub-cab"><b>Subasta · ${esc(x.clave)}</b><span class="sub-chip">EN SUBASTA</span></div>
-        <div class="sub-precio">${money(x.precio_actual == null ? x.siguiente : x.precio_actual)}</div>
-        <div id="reloj" class="reloj"></div><div id="barra" class="barra"><i></i></div>
-        <div class="sub-pie">${x.precio_actual == null ? 'Precio de salida. Nadie ha pujado' : `${esc(x.pujas)} ${x.pujas === 1 ? 'puja' : 'pujas'}`}</div>
-        ${x.vas_ganando ? `<div class="aviso ok">¡Vas ganando con ${money(x.precio_actual)}!</div>` : (x.participas ? `<div class="aviso no">Te ganaron la puja</div>` : '')}${rp}${err}
+      : `<div class="tarjeta blanca"><div class="sub-cab"><b>Subasta · ${esc(x.clave)}</b><span class="sub-chip">EN SUBASTA</span></div>
+        <div class="sub-fila"><div class="sub-precio">${money(x.precio_actual == null ? x.siguiente : x.precio_actual)}</div><div id="reloj" class="reloj"></div></div>
+        <div id="barra" class="barra"><i></i></div>
+        <div class="sub-est ${x.vas_ganando ? 'ok' : x.participas ? 'no' : ''}">${x.vas_ganando ? '¡Vas ganando!' : x.participas ? 'Te ganaron la puja' : x.precio_actual == null ? 'Precio de salida. Nadie ha pujado' : ''}${x.precio_actual == null ? '' : `<span>${esc(x.pujas)} ${x.pujas === 1 ? 'puja' : 'pujas'}</span>`}</div>${rp}${err}
         <button class="btn oro" data-pujar="${esc(x.id)}" data-monto="${esc(x.siguiente)}" ${x.vas_ganando || S.pujando ? 'disabled' : ''}>${x.vas_ganando ? 'Vas ganando' : `Pujar ${money(x.siguiente)}`}</button>
-        <p class="sub-pie">Cada puja sube ${money(x.precio_actual == null ? 10 : x.siguiente - x.precio_actual)}. Cuando el reloj llega a cero, gana la última puja. Si ganas, la prenda queda apartada a ese precio y no se puede cancelar.</p></div>`;
+</div>
+        <p class="sub-pie" style="margin:12px 6px 0">Cada puja sube ${money(x.precio_actual == null ? 10 : x.siguiente - x.precio_actual)}. Cuando el reloj llega a cero, gana la última puja. Si ganas, la prenda queda apartada a ese precio y no se puede cancelar.</p>`;
     return;
   }
   if (document.activeElement && document.activeElement.id === 'cod' && !S.res && !S.error && !S.ocupada && $('#f-quiero')) return;
   const res = S.res ? `<div class="aviso ${S.res[0]}">${esc(S.res[1])}</div>` : '';
   const valor = $('#cod') ? $('#cod').value : '';
-  z.innerHTML = `<form id="f-quiero" class="tarjeta"><b>Escribe el código de la prenda</b>
+  z.innerHTML = `<form id="f-quiero" class="tarjeta blanca"><b>Escribe el código de la prenda</b>
       <span class="precio">${Number(e.precio_redes) > Number(e.precio_vip) ? `<s>${money(e.precio_redes)}</s>` : ''}${money(e.precio_vip)}</span>
       <input id="cod" name="cod" placeholder="Ej. FC14" maxlength="6" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" value="${esc(valor)}">
       ${res}${err}<button class="btn" ${S.ocupada ? 'disabled' : ''}>${S.ocupada ? 'Apartando…' : '¡Lo quiero!'}</button></form>`;
@@ -261,7 +291,7 @@ function pintar() {
   }
 
   if (S.vista === 'entrar') {
-    m.innerHTML = `<h1>Bienvenida</h1><p class="s">Tu precio VIP en la app: <b style="color:#ffd54a">$89</b> por prenda.</p>
+    m.innerHTML = `<h1>Bienvenida</h1><p class="s">Tu precio VIP en la app: <b style="color:var(--t)">$89</b> por prenda.</p>
       <form id="f-entrar"><label>Tu WhatsApp (10 dígitos)</label>
       <input class="campo" name="tel" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" value="${esc(S.tel)}" required>
       <label>Tu código de 6 dígitos</label>
@@ -278,7 +308,7 @@ function pintar() {
     }
     const zv = $('#zona-video');
     if (e.en_vivo && !S.videoPuesto) { zv.innerHTML = `<div class="video"><iframe src="${VIDEO}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`; S.videoPuesto = true; }
-    if (!e.en_vivo) { zv.innerHTML = `<div class="fuera"><b style="color:#fff;font-size:18px">Ahorita no hay live</b><br>Cuando empiece, aquí lo ves y apartas tus prendas a ${money(e.precio_vip)}.</div>`; S.videoPuesto = false; }
+    if (!e.en_vivo) { zv.innerHTML = `<div class="fuera"><b style="font-size:18px">Ahorita no hay live</b><br>Cuando empiece, aquí lo ves y apartas tus prendas a ${money(e.precio_vip)}.</div>`; S.videoPuesto = false; }
     pintarPedir(); pintarAvisos();
     return;
   }
@@ -298,13 +328,13 @@ function pintar() {
   if (S.vista === 'compras') {
     const c = S.compras;
     const cuando = f => f ? new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-    const estado = p => p.estado === 'enviada' ? `<div class="est env">📦 Enviado el ${esc(cuando(p.enviada_en))}${p.guia ? `<br>${esc(p.paqueteria || 'Paquetería')} · guía ${esc(p.guia)}` : ''}${p.rastreo ? ` · <a href="${esc(p.rastreo)}" target="_blank" rel="noopener">Rastrear</a>` : ''}</div>`
-      : p.estado === 'entregada' ? `<div class="est env">✅ Entregado en tienda el ${esc(cuando(p.enviada_en))}</div>`
-      : p.estado === 'en_caja' ? `<div class="est gua">🗃️ Guardado en tu caja${p.caja ? ' ' + esc(p.caja) : ''}${p.en_caja_en ? ' desde el ' + esc(cuando(p.en_caja_en)) : ''} · en espera de envío</div>`
-      : `<div class="est gua">✔️ Pagado · lo estamos guardando en tu caja</div>`;
+    const estado = p => p.estado === 'enviada' ? `<div class="est env">Enviado el ${esc(cuando(p.enviada_en))}${p.guia ? `<br>${esc(p.paqueteria || 'Paquetería')} · guía ${esc(p.guia)}` : ''}${p.rastreo ? ` · <a href="${esc(p.rastreo)}" target="_blank" rel="noopener">Rastrear</a>` : ''}</div>`
+      : p.estado === 'entregada' ? `<div class="est env">Entregado en tienda el ${esc(cuando(p.enviada_en))}</div>`
+      : p.estado === 'en_caja' ? `<div class="est gua">Guardado en tu caja${p.caja ? ' ' + esc(p.caja) : ''}${p.en_caja_en ? ' desde el ' + esc(cuando(p.en_caja_en)) : ''} · en espera de envío</div>`
+      : `<div class="est gua">Pagado · lo estamos guardando en tu caja</div>`;
     m.innerHTML = `<h1>Mis compras</h1>${err}` + (!c ? '<p class="s">Cargando…</p>'
       : `<div class="resumen"><div><b>${esc(c.guardadas)}</b>${c.guardadas === 1 ? 'prenda guardada' : 'prendas guardadas'}<small>con nosotros, en espera de envío${c.caja ? ' · caja ' + esc(c.caja) : ''}</small></div><div><b>${esc(c.enviadas)}</b>${c.enviadas === 1 ? 'prenda enviada' : 'prendas enviadas'}<small>o entregadas</small></div></div>
-        ${c.guardadas > 0 ? `<button class="btn sec chico" data-ir-envio="1">Pedir el envío de mis prendas guardadas</button>` : ''}
+        ${c.guardadas > 0 ? `<button class="btn chico" data-ir-envio="1">Pedir el envío de mis prendas guardadas</button>` : ''}
         ${!c.pedidos.length ? `<div class="caja" style="margin-top:14px">Aquí vas a ver cada compra que pagues, con sus claves y en qué va.</div>`
           : c.pedidos.map(p => `<div class="tarjeta"><div class="sub-cab"><b>Pedido ${esc(p.folio)}</b><span class="s" style="margin:0;font-size:13px">Pagado el ${esc(cuando(p.pagada_en))}</span></div>
             <div class="claves">${(p.claves || []).map(k => `<span>${esc(k.clave)}<i>${money(k.precio)}</i></span>`).join('')}</div>
@@ -312,14 +342,32 @@ function pintar() {
             ${estado(p)}</div>`).join('')}`);
     return;
   }
+  if (S.vista === 'billetera') {
+    const b = S.bill, dia = f => f ? new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : '';
+    if (!b) { m.innerHTML = `<h1>Mi billetera</h1>${err}<p class="s">Cargando…</p>`; return; }
+    const meta = Number(b.sellos_meta || 10), tengo = Math.min(Number(b.sellos || 0), meta);
+    m.innerHTML = `<h1>Mi billetera</h1>${err}
+      <div class="saldo"><small>Tu saldo</small><b>${money(b.saldo)}</b>${Number(b.en_revision) > 0 ? `<i>+ ${money(b.en_revision)} en revisión</i>` : '<i>Úsalo para pagar tus compras</i>'}</div>
+      ${S.recargando ? `<form id="f-recarga" class="tarjeta"><b>¿Cuánto quieres recargar?</b>
+          <div class="montos">${[100, 200, 500].map(n => `<button type="button" data-monto-rec="${n}">${money(n)}</button>`).join('')}</div>
+          <input class="campo" name="monto" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Otra cantidad" style="margin-top:10px">
+          <button class="btn">Avisar mi recarga</button>
+          <p class="sub-pie">Te mandamos por WhatsApp los datos para transferir. Tu saldo aparece cuando confirmemos tu pago.</p></form>`
+        : `<button class="btn" data-a="recargar">Recargar saldo</button>`}
+      <div class="tarjeta"><div class="sub-cab"><b>Mis sellos</b><span class="cuenta">${tengo} de ${meta}</span></div>
+        <div class="sellos">${Array.from({ length: meta }, (_, i) => i < tengo ? '<span class="si">★</span>' : i === meta - 1 ? '<span class="regalo">REGALO</span>' : `<span>${i + 1}</span>`).join('')}</div>
+        <p class="sub-pie" style="text-align:left">${Number(b.regalos || 0) > 0 ? `<b style="color:var(--t)">¡Tienes ${b.regalos === 1 ? 'una prenda' : esc(b.regalos) + ' prendas'} de regalo!</b> ` : ''}Cada compra pagada de ${esc(b.sello_prendas || 5)} prendas o más te da un sello. Con ${meta} sellos te regalamos una prenda.</p></div>
+      ${(b.movimientos || []).length ? `<h3>Movimientos</h3>${b.movimientos.map(x => `<div class="mov"><span>${esc(x.concepto)}<small>${esc(dia(x.fecha))}${x.estado === 'revision' ? ' · en revisión' : ''}</small></span><b class="${x.estado === 'revision' ? 'pen' : Number(x.monto) > 0 ? 'mas' : ''}">${Number(x.monto) > 0 ? '+' : '−'}${money(Math.abs(x.monto))}</b></div>`).join('')}` : ''}`;
+    return;
+  }
   if (S.vista === 'envio') {
     const c = e.caja, d = e.domicilio;
     m.innerHTML = `<h1>Mi envío</h1>${err}` + (!c
-      ? `<div class="caja">Todavía no tienes una caja con prendas pagadas. Cuando pagues tus prendas, aquí podrás pedir tu envío.</div>`
-      : `<p class="s">Tu caja: <b style="color:#fff">${esc(c.caja)}</b>${c.prendas ? ` · ${esc(c.prendas)} ${c.prendas === 1 ? 'prenda pagada' : 'prendas pagadas'}` : ''}</p>
+      ? `<div class="caja blanca">Todavía no tienes una caja con prendas pagadas. Cuando pagues tus prendas, aquí podrás pedir tu envío.</div>`
+      : `<p class="s">Tu caja: <b style="color:var(--t)">${esc(c.caja)}</b>${c.prendas ? ` · ${esc(c.prendas)} ${c.prendas === 1 ? 'prenda pagada' : 'prendas pagadas'}` : ''}</p>
         ${c.guia ? `<div class="aviso ok">Tu guía ya está lista: ${esc(c.paqueteria || '')} ${esc(c.guia)}</div>`
         : e.envio ? `<div class="aviso ok">Ya pediste tu envío. El equipo lo cotiza y te manda el precio por WhatsApp.</div>`
-        : `<div class="caja">${d ? `Envío a:<br><b style="color:#fff">${esc(d.linea1)}</b><br>${esc(d.linea2)}` : 'Aún no tenemos tu domicilio. Al pedir tu envío, el equipo te lo pide por WhatsApp.'}</div>
+        : `<div class="caja blanca">${d ? `Envío a:<br><b style="font-size:17px">${esc(d.linea1)}</b><br>${esc(d.linea2)}` : 'Aún no tenemos tu domicilio. Al pedir tu envío, el equipo te lo pide por WhatsApp.'}</div>
            <button class="btn" data-a="envio">Pedir mi envío</button>
            <p class="s centro" style="font-size:13px">El equipo cotiza la paquetería y te manda el precio del envío para que lo pagues.</p>`}`);
   }
@@ -327,7 +375,7 @@ function pintar() {
 
 document.addEventListener('click', async ev => {
   const v = ev.target.closest('nav [data-v]');
-  if (v) { S.vista = v.dataset.v; S.error = ''; pintar(); if (S.vista === 'compras') cargarCompras(); return; }
+  if (v) { S.vista = v.dataset.v; S.error = ''; pintar(); if (S.vista === 'compras') cargarCompras(); if (S.vista === 'billetera') { S.recargando = false; cargarBilletera(); } return; }
   if (ev.target.closest('[data-ir-envio]')) { S.vista = 'envio'; S.error = ''; pintar(); return; }
   if (ev.target.closest('#quien')) { if (confirm('¿Salir de tu cuenta en este celular?')) salir(); return; }
   const ce = ev.target.closest('[data-ceder]');
@@ -349,6 +397,9 @@ document.addEventListener('click', async ev => {
     } catch (e) { S.resPuja = ['no', 'No hay conexión. Intenta de nuevo.']; }
     S.pujando = false; await cargarSub(); pintarPedir(); return;
   }
+  if (ev.target.closest('[data-a="recargar"]')) { S.recargando = true; S.error = ''; pintar(); return; }
+  const mr = ev.target.closest('[data-monto-rec]');
+  if (mr) { const c = document.querySelector('#f-recarga [name=monto]'); if (c) c.value = mr.dataset.montoRec; return; }
   const av = ev.target.closest('[data-a="avisos"]');
   if (av) {
     av.disabled = true; av.textContent = 'Activando…'; S.avisosMsg = null;
@@ -386,6 +437,13 @@ document.addEventListener('submit', async ev => {
       if (!r.ok) { S.error = { datos: 'Escribe tu WhatsApp de 10 dígitos y tu código de 6 números.', no_coincide: 'El WhatsApp o el código no coinciden.', muchos: 'Demasiados intentos. Espera 10 minutos.', bloqueada: `Demasiados intentos. Espera ${r.minutos || 15} minutos.` }[r.motivo] || 'No se pudo entrar.'; return pintar(); }
       S.sesion = r.sesion; ls.set('vip_sesion', r.sesion); ls.set('vip_tel', S.tel); S.vista = 'cargando'; pintar(); cargarSub(); estadoAvisos(); await cargar();
     } catch (e) { S.error = 'No hay conexión. Intenta de nuevo.'; pintar(); }
+  }
+  if (f.id === 'f-recarga') {
+    const monto = Number(f.monto.value.replace(/\D/g, ''));
+    if (!monto || monto < 50) { S.error = 'Escribe una cantidad de $50 o más.'; return pintar(); }
+    try { const r = await rpc('vip_recarga_pedir', { p_sesion: S.sesion, p_monto: monto }); S.error = r.ok ? '' : r.motivo === 'pendientes' ? 'Ya tienes recargas en revisión. Espera a que se confirmen.' : 'Escribe una cantidad entre $50 y $20,000.'; S.recargando = !r.ok; }
+    catch (e) { S.error = 'No hay conexión. Intenta de nuevo.'; }
+    await cargarBilletera(); pintar();
   }
   if (f.id === 'f-quiero') {
     const cod = f.cod.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
